@@ -1,3 +1,3 @@
-import opcua from "node-opcua-client";
+import * as opcua from "node-opcua-client";
 
 
