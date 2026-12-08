@@ -51,7 +51,8 @@ runs:
       run: |
         set -euo pipefail
         sudo snap install --dangerous "$SNAP_FILE"
-        inside() { snap run --shell opcua-commander -- -c "$1"; }
+        # "--" goes before the app name, so that "-c" reaches the shell and not snap
+        inside() { snap run --shell -- opcua-commander -c "$1"; }
 
         echo "--- bundled node (expected v$NODE_LTS)"
         actual=$(inside '"$SNAP/bin/node" --version')
