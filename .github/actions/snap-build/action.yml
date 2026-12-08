@@ -1,0 +1,70 @@
+name: Build and launch-test the snap
+description: Builds the snap with the newest Node.js LTS, installs it and starts it. Publishes nothing.
+
+outputs:
+  snap:
+    description: Path of the snap that passed the launch test
+    value: ${{ steps.build.outputs.snap }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24
+
+    - name: Install dependencies
+      shell: bash
+      run: npm install
+
+    - name: Build and Bundle
+      shell: bash
+      run: |
+        npm run build
+        npm run bundle
+
+    - name: Sync Snapcraft Version with package.json
+      shell: bash
+      run: |
+        VERSION=$(node -e "console.log(require('./package.json').version)")
+        sed -i "s/^version: .*/version: \"$VERSION\"/" snap/snapcraft.yaml
+
+    - name: Resolve the newest Node.js LTS
+      id: node
+      shell: bash
+      run: |
+        NODE_LTS=$(bash ./scratch/set-snap-node-lts.sh)
+        echo "version=$NODE_LTS" >> "$GITHUB_OUTPUT"
+
+    - name: Build Snap Package
+      uses: snapcore/action-build@v1
+      id: build
+
+    # A green build says nothing about a strictly confined snap: only the installed
+    # snap sees the libraries of its base instead of those of the build machine.
+    - name: Launch test
+      shell: bash
+      env:
+        SNAP_FILE: ${{ steps.build.outputs.snap }}
+        NODE_LTS: ${{ steps.node.outputs.version }}
+      run: |
+        set -euo pipefail
+        sudo snap install --dangerous "$SNAP_FILE"
+        inside() { snap run --shell opcua-commander -- -c "$1"; }
+
+        echo "--- bundled node (expected v$NODE_LTS)"
+        actual=$(inside '"$SNAP/bin/node" --version')
+        echo "$actual"
+        test "$actual" = "v$NODE_LTS"
+
+        echo "--- libatomic, as resolved inside the snap"
+        inside 'ldd "$SNAP/bin/node" | grep libatomic'
+
+        echo "--- the same node without the snap library path (information only)"
+        inside 'LD_LIBRARY_PATH= "$SNAP/bin/node" --version 2>&1' || echo "exit status $?"
+
+        echo "--- the application starts"
+        help=$(timeout 60 snap run opcua-commander --help 2>&1) || { echo "$help"; exit 1; }
+        echo "$help"
+        grep -q "Usage:" <<< "$help"

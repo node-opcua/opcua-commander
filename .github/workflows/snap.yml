@@ -1,0 +1,43 @@
+name: snap
+
+# Builds and launch-tests the snap. It holds no store credential and publishes nothing:
+# releases go through publish.yml only.
+on:
+  push:
+    branches:
+      - "**" # branches only: tags are handled by publish.yml
+    paths:
+      - "snap/**"
+      - "scratch/**"
+      - "lib/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsup.config.ts"
+      - ".github/actions/snap-build/**"
+      - ".github/workflows/snap.yml"
+  pull_request:
+    paths:
+      - "snap/**"
+      - "scratch/**"
+      - "lib/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsup.config.ts"
+      - ".github/actions/snap-build/**"
+      - ".github/workflows/snap.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-launch:
+    # a branch of this repository is already covered by its push
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build and launch-test the snap
+        uses: ./.github/actions/snap-build
