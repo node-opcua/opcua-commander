@@ -70,27 +70,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build and Bundle
-        run: |
-          npm run build
-          npm run bundle
-
-      - name: Sync Snapcraft Version with package.json
-        run: |
-          VERSION=$(node -e "console.log(require('./package.json').version)")
-          sed -i "s/^version: .*/version: \"$VERSION\"/" snap/snapcraft.yaml
-
-      - name: Build Snap Package
-        uses: snapcore/action-build@v1
+      - name: Build and launch-test the snap
         id: build
+        uses: ./.github/actions/snap-build
 
       - name: Publish to Snap Store
         uses: snapcore/action-publish@v1

@@ -20,13 +20,19 @@ parts:
     # See 'snapcraft plugins'
     plugin: npm
     npm-include-node: true
-    npm-node-version: "24"
+    # the newest Node.js LTS, written by scratch/set-snap-node-lts.sh before the build;
+    # a build that skips it fails here instead of bundling an old Node.js
+    npm-node-version: "UNRESOLVED"
     # plugin: nodejs
     # nodejs-package-manager: npm
     # nodejs-version: "24"
     source: . 
+    build-packages:
+      - libatomic1
     stage-packages:
       - openssl
+      # Node.js 25 and later link libatomic.so.1
+      - libatomic1
 
 apps:
   opcua-commander:
