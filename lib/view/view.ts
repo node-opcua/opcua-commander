@@ -11,6 +11,7 @@ import { updateAlarmBox } from "./alarm_box.js";
 import { w } from "../utils/utils.js";
 import { EndpointViewer } from "./endpoint_viewer.js";
 import { securityBadgeTags } from "../security/security.js";
+import "../blessed-terminfo-fix.js";
 
 const w2 = "40%";
 
@@ -1218,11 +1219,23 @@ export class View {
     this.alarmBox!.hide();
   }
 
+  private _exiting = false;
+
   private async _onExit() {
-    console.log(chalk.red(" disconnecting .... "));
-    await this.model.disconnect();
-    console.log(chalk.green(" disconnected .... "));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    // a second [q] while we are already leaving must not disconnect twice
+    if (this._exiting) {
+      return;
+    }
+    this._exiting = true;
+    console.log(chalk.red(" exiting: disconnecting .... "));
+    try {
+      // do not hang on a server that does not answer any more
+      await Promise.race([this.model.disconnect(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+      console.log(chalk.green(" disconnected .... "));
+    } catch (err) {
+      console.log(chalk.yellow(" disconnect failed: " + (err as Error).message));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
 
     process.exit(0);
   }

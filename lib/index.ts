@@ -1,5 +1,6 @@
 /* eslint no-console: off , no-process-exit: off*/
 import "./blessed-shim.js";
+import "./blessed-terminfo-fix.js";
 import { promisify } from "util";
 import chalk from "chalk";
 import { Model, makeUserIdentity } from "./model/model.js";
