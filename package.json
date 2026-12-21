@@ -76,12 +76,12 @@
   "devDependencies": {
     "@types/blessed": "^0.1.27",
     "@types/wordwrap": "^1.0.3",
-    "@vercel/ncc": "^0.45.0",
+    "@vercel/ncc": "^0.45.1",
     "es-abstract": "^1.24.2",
     "node-opcua": "^2.197.1",
     "source-map-support": "^0.5.21",
     "tsup": "^9.0.0",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
