@@ -78,6 +78,9 @@ export interface EndpointReport {
   hasEcc: boolean;
   /** ECC policies offered by the server */
   eccPolicies: string[];
+  hasPqc: boolean;
+  /** post-quantum policies offered by the server (not standard yet: their details are guessed from their names) */
+  pqcPolicies: string[];
   /** the endpoint `--mode auto` connects to */
   best?: EndpointSummary;
 }
@@ -209,7 +212,9 @@ export function buildEndpointReport(endpointUrl: string, endpoints: EndpointDesc
       }
     : undefined;
 
-  const eccPolicies = [...new Set(summaries.filter((s) => s.policy.family === "ecc").map((s) => s.policy.name))];
+  const policiesOf = (family: string) => [...new Set(summaries.filter((s) => s.policy.family === family).map((s) => s.policy.name))];
+  const eccPolicies = policiesOf("ecc");
+  const pqcPolicies = policiesOf("pqc");
   const report: EndpointReport = {
     endpointUrl,
     server,
@@ -217,6 +222,8 @@ export function buildEndpointReport(endpointUrl: string, endpoints: EndpointDesc
     hasRsa: summaries.some((s) => s.policy.family === "rsa"),
     hasEcc: eccPolicies.length > 0,
     eccPolicies,
+    hasPqc: pqcPolicies.length > 0,
+    pqcPolicies,
   };
   report.best = chooseSecureEndpoint(report)?.endpoint;
   return report;
@@ -312,6 +319,20 @@ export function modesPickingEndpoint(report: EndpointReport, endpoint: EndpointS
     }
     return endpointPickedByMode(report, mode)?.index === endpoint.index;
   });
+}
+
+/**
+ * The secured endpoints the server ranks above the one `--mode auto` picks, but that
+ * this client cannot use (post-quantum policies, for instance), highest level first.
+ */
+export function endpointsOutrankingBest(report: EndpointReport): EndpointSummary[] {
+  const best = report.best;
+  if (!best) {
+    return [];
+  }
+  return report.endpoints
+    .filter((e) => !e.policy.supported && e.securityMode !== MessageSecurityMode.None && e.securityLevel > best.securityLevel)
+    .sort((a, b) => b.securityLevel - a.securityLevel);
 }
 
 export interface DiscoverOptions {

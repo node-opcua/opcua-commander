@@ -72,11 +72,32 @@ It prints the endpoint it picked and why. `--mode` replaces `-s` / `-P`: use tho
 ### 🔭 Endpoint Viewer (New!)
 Press **`e`** in the application to open the Endpoint Viewer, or run `opcua-commander --endpoints` to print the same information in your terminal and exit.
 
-* Every endpoint of the server, with **RSA / ECC / NONE** badges, security mode and a relative **security level** bar, the current connection marked `▶`.
+* Every endpoint of the server, with **RSA / ECC / PQC / NONE** badges, security mode and a relative **security level** bar, the current connection marked `▶`.
 * A summary of what the server offers: `✔ RSA  ✔ ECC (ECC_nistP256, ECC_nistP256_AesGcm, …)`, unsecured endpoints flagged, and the best endpoint.
 * For each endpoint: the curve, signature, key exchange and cipher of its policy, its user identity tokens (and the policy that protects them), and the **server certificate**: subject, key (`RSA 2048 bits`, `EC prime256v1 / NIST P-256`), validity with expiry warnings, issuer, application URI, DNS names, chain length and SHA-1 thumbprint.
 * The exact `opcua-commander` command line that connects to each endpoint (press `Enter` to copy it into the log).
 * Press `c` to show this client's own RSA and ECC certificates.
+
+#### ⚛️ Post-quantum endpoints (PQC)
+Servers are starting to offer **post-quantum** security policies (ML-KEM, ML-DSA, hybrids with ECDH). The OPC Foundation has not standardised them yet, so each server names them its own way. The Endpoint Viewer recognises them by name and tags them **`PQC`** instead of `NONE`:
+
+```
+  Offers   ✔ RSA   ✔ ECC (…)   ⚠ unsecured endpoint offered
+           ✔ PQC (4 post-quantum policies)  not standard yet: details guessed from the names · this client cannot use them
+  Best     RSA  Sign&Encrypt · Aes256_Sha256_RsaPss (#14, level 207)  --mode auto
+           the server ranks #19 nistP256_Hybrid_MlKem768_AesGcm (level 208) higher, but this client cannot use it
+
+    19 PQC  Sign&Encrypt nistP256_Hybrid_MlKem768_AesGcm ■■■■■■■■■■ 208  ~ ECDH NIST P-256 + ML-KEM-768 · AES-GCM (AEAD)
+```
+
+| In the policy name | Read as |
+|---|---|
+| `MlKem768`, `ML_KEM_1024`, `Kyber512` | ML-KEM key encapsulation (FIPS 203), ML-KEM-768 when no size is given |
+| `Hybrid`, or an `ECC_` policy with ML-KEM | ECDH on the named curve **+** ML-KEM (hybrid) |
+| `MlDsa65`, `SlhDsa`, `Falcon` | a post-quantum signature; otherwise the signature stays classical (ECDSA on the named curve, or RSA) |
+| `AesGcm`, `Aes256Gcm`, `ChaChaPoly` | AES-GCM or ChaCha20-Poly1305 (AEAD) |
+
+The details view says what each policy protects: a post-quantum *key exchange* keeps recorded traffic secret against a future quantum computer, while classical signatures still authenticate the handshake. Everything about these policies is marked as **guessed from the name**. opcua-commander cannot connect to them yet (node-opcua has no post-quantum SecureChannel), so `--mode auto` keeps to the best endpoint it supports and says when the server ranks a PQC endpoint higher.
 
 ```bash
 opcua-commander -e opc.tcp://localhost:4840 --endpoints

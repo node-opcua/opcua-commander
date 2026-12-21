@@ -5,7 +5,7 @@
  */
 import chalk from "chalk";
 import { MessageSecurityMode } from "node-opcua-client";
-import { endpointPickedByMode, modesPickingEndpoint } from "../model/endpoints.js";
+import { endpointPickedByMode, endpointsOutrankingBest, modesPickingEndpoint } from "../model/endpoints.js";
 import type { CertificateSummary, EndpointReport, EndpointSummary } from "../model/endpoints.js";
 import type { ClientCertificateInfo } from "../make_certificate.js";
 import { CONNECTION_MODES, DEFAULT_ECC_POLICY, type PolicyInfo } from "../security/security.js";
@@ -55,12 +55,31 @@ function pad(s: string, n: number): string {
   return s.length >= n ? s : s + " ".repeat(n - s.length);
 }
 
+/** pad to n characters, cutting a longer text with "…" so the columns stay aligned */
+function fit(s: string, n: number): string {
+  return s.length > n ? s.substring(0, n - 1) + "…" : pad(s, n);
+}
+
+/** what the CIPHER column says about an endpoint */
+export function cipherText(ep: EndpointSummary): string {
+  if (ep.securityMode === MessageSecurityMode.None) {
+    return "";
+  }
+  if (ep.policy.family === "pqc") {
+    const kem = ep.policy.keyExchange?.replace(/ \(hybrid\)$/, "") ?? "?";
+    return `~ ${kem} · ${ep.policy.encryption ?? "?"}`;
+  }
+  return ep.policy.encryption || "";
+}
+
 export function familyBadge(policy: PolicyInfo, p: Painter): string {
   switch (policy.family) {
     case "ecc":
       return p.bold(p.magenta("ECC "));
     case "rsa":
       return p.bold(p.blue("RSA "));
+    case "pqc":
+      return p.bold(p.cyan("PQC "));
     default:
       return p.red("NONE");
   }
@@ -107,6 +126,9 @@ function statusTag(policy: PolicyInfo, p: Painter): string {
       tags.push(p.green("recommended"));
       break;
   }
+  if (policy.guessed) {
+    tags.push(p.yellow("not standard yet: details guessed from the name"));
+  }
   if (!policy.supported) {
     tags.push(p.red("not supported by this client"));
   }
@@ -132,7 +154,7 @@ export function maxSecurityLevel(report: EndpointReport): number {
 /** One line per endpoint, for a list. */
 export function endpointRow(ep: EndpointSummary, p: Painter, current: boolean, maxLevel: number, policyWidth = 26, barWidth = 10): string {
   const marker = current ? p.green("▶") : " ";
-  const policyName = pad(ep.policy.name, policyWidth);
+  const policyName = fit(ep.policy.name, policyWidth);
   const policy = ep.policy.supported ? p.text(policyName) : p.dim(p.text(policyName));
   return `${marker} ${familyBadge(ep.policy, p)} ${modeColored(ep.securityMode, p)} ${policy} ${levelBar(ep.securityLevel, p, maxLevel, barWidth)}`;
 }
@@ -196,7 +218,7 @@ export function modeCommand(mode: string, url: string): string {
  */
 export function connectCommands(report: EndpointReport, ep: EndpointSummary, url: string = report.endpointUrl): string[] {
   const commands = modesPickingEndpoint(report, ep).map((mode) => modeCommand(mode, url));
-  if (ep.securityMode !== MessageSecurityMode.None) {
+  if (ep.securityMode !== MessageSecurityMode.None && ep.policy.supported) {
     commands.push(connectCommand(ep, url));
   }
   return commands;
@@ -214,11 +236,14 @@ function connectLines(report: EndpointReport, ep: EndpointSummary, p: Painter): 
   for (const mode of modes) {
     lines.push(`  ${p.cyan(p.text(modeCommand(mode, url)))}`);
   }
-  if (ep.securityMode !== MessageSecurityMode.None) {
+  if (ep.securityMode !== MessageSecurityMode.None && ep.policy.supported) {
     lines.push(`  ${p.cyan(p.text(connectCommand(ep, url)))}  ${p.dim("(exact)")}`);
   }
   if (!ep.policy.supported) {
     lines.push(`  ${p.red("opcua-commander does not support " + p.text(ep.policy.name))}`);
+    if (ep.policy.family === "pqc") {
+      lines.push(`  ${p.dim("node-opcua has no post-quantum SecureChannel yet")}`);
+    }
   } else if (modes.length === 0 && (ep.policy.family === "rsa" || ep.policy.family === "ecc")) {
     const picked = endpointPickedByMode(report, ep.policy.family);
     if (picked) {
@@ -249,6 +274,9 @@ export function endpointDetailLines(ep: EndpointSummary, p: Painter, current: bo
   }
   if (ep.policy.encryption) {
     lines.push(`${p.dim("  Encryption   ")} ${p.text(ep.policy.encryption)}`);
+  }
+  if (ep.policy.postQuantum) {
+    lines.push(`${p.dim("  Quantum      ")} ${p.cyan(p.text(ep.policy.postQuantum))}`);
   }
   lines.push(`${p.dim("Security level ")} ${levelBar(ep.securityLevel, p, maxLevel)} ${p.dim(`(highest of this server: ${maxLevel})`)}`);
   if (ep.transportProfile) {
@@ -290,10 +318,25 @@ export function reportHeaderLines(report: EndpointReport, p: Painter): string[] 
   const ecc = report.hasEcc ? p.magenta(p.bold("✔ ECC")) + p.dim(` (${report.eccPolicies.join(", ")})`) : p.dim("✘ ECC");
   const unsecured = report.endpoints.some((e) => e.securityMode === MessageSecurityMode.None) ? p.yellow("⚠ unsecured endpoint offered") : "";
   lines.push(`${p.dim("Offers  ")} ${rsa}   ${ecc}   ${unsecured}`);
+  if (report.hasPqc) {
+    const n = report.pqcPolicies.length;
+    lines.push(
+      `${p.dim("        ")} ${p.cyan(p.bold("✔ PQC"))} ${p.dim(`(${n} post-quantum polic${n > 1 ? "ies" : "y"})`)}  ` +
+        `${p.yellow("not standard yet: details guessed from the names")} ${p.dim("·")} ${p.red("this client cannot use them")}`
+    );
+  }
   if (report.best) {
     lines.push(
       `${p.dim("Best    ")} ${familyBadge(report.best.policy, p)} ${modeShort(report.best.securityMode)} · ${p.text(report.best.policy.name)} ${p.dim(`(#${report.best.index}, level ${report.best.securityLevel})`)}  ${p.cyan("--mode auto")}`
     );
+    const above = endpointsOutrankingBest(report);
+    if (above.length) {
+      const top = above[0];
+      const others = above.length > 1 ? ` and ${above.length - 1} more` : "";
+      lines.push(
+        `${p.dim("        ")} ${p.dim(`the server ranks #${top.index} ${p.text(top.policy.name)} (level ${top.securityLevel})${others} higher, but this client cannot use ${above.length > 1 ? "them" : "it"}`)}`
+      );
+    }
   }
   return lines;
 }
@@ -316,10 +359,11 @@ export function renderEndpointReport(report: EndpointReport, certificates: Clien
   out.push("");
   out.push(...reportHeaderLines(report, p).map((l) => "  " + l));
   out.push("");
-  out.push(p.dim(`     #  FAM  MODE         POLICY                     SECURITY LEVEL   CIPHER`));
+  const policyWidth = Math.max(26, ...report.endpoints.map((e) => e.policy.name.length));
+  out.push(p.dim(`     #  FAM  MODE         ${pad("POLICY", policyWidth)} SECURITY LEVEL   CIPHER`));
   for (const ep of report.endpoints) {
-    const cipher = ep.securityMode === MessageSecurityMode.None ? "" : p.dim(ep.policy.encryption || "");
-    out.push(`   ${p.dim(String(ep.index).padStart(3))}${endpointRow(ep, p, false, maxLevel).substring(1)}  ${cipher}`);
+    const cipher = p.dim(p.text(cipherText(ep)));
+    out.push(`   ${p.dim(String(ep.index).padStart(3))}${endpointRow(ep, p, false, maxLevel, policyWidth).substring(1)}  ${cipher}`);
   }
 
   // the server usually has one certificate per key family: show each one once
@@ -369,6 +413,9 @@ export function renderEndpointReport(report: EndpointReport, certificates: Clien
     } else {
       out.push(`  ${p.dim(command.padEnd(width))}  ${p.dim(`→ no ${mode === "none" ? "unsecured" : mode.toUpperCase()} endpoint`)}`);
     }
+  }
+  if (report.hasPqc) {
+    out.push(`  ${p.dim("no --mode reaches the post-quantum endpoints: node-opcua has no post-quantum SecureChannel yet")}`);
   }
 
   if (certificates.length) {
