@@ -8,16 +8,34 @@ import os from "os";
 
 const paths = envPaths("opcua-commander");
 
-export async function makeCertificate() {
+export interface ClientCertificateInfo {
+    /** the family of the key: RSA certificates are used by the RSA policies, ECC ones by the ECC_* policies */
+    family: "rsa" | "ecc";
+    /** the OPC UA certificate type, e.g. RsaSha256 or EccNistP256 */
+    certificateType: string;
+    certificateFile: string;
+    privateKeyFile: string;
+}
+
+export interface MakeCertificateOptions {
+    /** where the PKI lives; defaults to the opcua-commander config folder */
+    pkiFolder?: string;
+    /** be quiet (used by the --endpoints listing and tests) */
+    silent?: boolean;
+}
+
+export async function makeCertificate(options: MakeCertificateOptions = {}) {
 
     const configFolder = paths.config;
 
-    const pkiFolder = path.join(configFolder, "pki");
+    const pkiFolder = options.pkiFolder ?? path.join(configFolder, "pki");
     const certificateManager = new OPCUACertificateManager({
         rootFolder: pkiFolder
     });
 
-    console.log("PKI Folder = ", pkiFolder);
+    if (!options.silent) {
+        console.log("PKI Folder = ", pkiFolder);
+    }
 
     const clientCertificateManager = new OPCUACertificateManager({
         rootFolder: pkiFolder,
@@ -35,19 +53,57 @@ export async function makeCertificate() {
 
     const applicationName =  "OPCUA-COMMANDER";
     const applicationUri = makeApplicationUrn(os.hostname(),applicationName);
+    const subject = `/CN=${applicationName}/O=Sterfive;/L=France`;
 
     if (!fs.existsSync(certificateFile)) {
 
         await certificateManager.createSelfSignedCertificate({
             applicationUri,
             outputFile: certificateFile,
-            subject: `/CN=${applicationName}/O=Sterfive;/L=France`,
+            subject,
             dns: [],
             // ip: [],
             startDate: new Date(),
             validity: 365 * 10,
         });
     }
+    // only needed to make the certificate: stop its file watchers
+    await certificateManager.dispose();
 
-    return { certificateFile, clientCertificateManager, applicationName, applicationUri };
+    const certificates: ClientCertificateInfo[] = [
+        { family: "rsa", certificateType: "RsaSha256", certificateFile, privateKeyFile },
+    ];
+
+    // The ECC security policies need a certificate whose key is on the curve P-256.
+    // node-opcua keeps it in a second "slot" of the same PKI (own/ecc-nistP256/...),
+    // sharing the trust list with the RSA certificate. We make it now rather than on
+    // the first ECC connection so that the user knows which file the server must trust.
+    try {
+        const eccSlot = await clientCertificateManager.ensureSlot("EccNistP256");
+        if ((await eccSlot.getStatus()) === "empty") {
+            await eccSlot.createSelfSignedCertificate({
+                applicationUri,
+                subject,
+                dns: [os.hostname()],
+                startDate: new Date(),
+                validity: 365 * 10,
+            });
+            if (!options.silent) {
+                console.log("Created ECC (NIST P-256) client certificate", eccSlot.certificateFile);
+            }
+        }
+        certificates.push({
+            family: "ecc",
+            certificateType: eccSlot.certificateType,
+            certificateFile: eccSlot.certificateFile,
+            privateKeyFile: eccSlot.privateKey,
+        });
+    } catch (err) {
+        // not fatal: the client makes the ECC certificate itself on the first ECC connection
+        if (!options.silent) {
+            console.log("Could not prepare the ECC client certificate:", (err as Error).message);
+        }
+    }
+
+    return { certificateFile, clientCertificateManager, applicationName, applicationUri, certificates };
 }

@@ -9,6 +9,9 @@ import { Tree } from "../widget/widget_tree.js";
 import { Model, NodeChild } from "../model/model.js";
 import { updateAlarmBox } from "./alarm_box.js";
 import { w } from "../utils/utils.js";
+import { EndpointViewer } from "./endpoint_viewer.js";
+import { securityBadgeTags } from "../security/security.js";
+import "../blessed-terminfo-fix.js";
 
 const w2 = "40%";
 
@@ -78,6 +81,8 @@ export class View {
   private _referenceFilter: "both" | "forward" | "backward" = "both";
 
   public model: Model;
+  private endpointViewer!: EndpointViewer;
+  public securityBadge!: blessed.Widgets.TextElement;
 
   constructor(model: Model) {
     this.model = model;
@@ -115,9 +120,14 @@ export class View {
     this.install_filterFormWindow();
     this.logWindow = this.install_logWindow();
     this.menuBar = this.install_mainMenu();
+    this.endpointViewer = new EndpointViewer(this.screen, this.model);
+    this.install_securityBadge();
     
     // Global focus cycling
     this.screen.key(["tab"], () => {
+      if (this.endpointViewer.isOpen) {
+        return;
+      }
       if (this.screen.focused === this.tree) {
         if (this.attributeList.visible) {
             this.attributeList.focus();
@@ -133,6 +143,9 @@ export class View {
       }
     });
     this.screen.key(["S-tab"], () => {
+      if (this.endpointViewer.isOpen) {
+        return;
+      }
       if (this.screen.focused === this.tree) {
         this.logWindow.focus();
       } else if (this.screen.focused === this.logWindow) {
@@ -150,7 +163,7 @@ export class View {
 
     // Global Help Command
     this.screen.key(["f1", "?"], () => {
-      if (this.screen.focused === this.filterInputElement) {
+      if (this.screen.focused === this.filterInputElement || this.endpointViewer.isOpen) {
         return;
       }
       this._showHelpDialog();
@@ -386,6 +399,7 @@ export class View {
    {bold}[{/bold}         : History Back
    {bold}]{/bold}         : History Forward
    {bold}h{/bold}         : Toggle Subtype Mode
+   {bold}e{/bold}         : Endpoint Viewer (RSA / ECC security)
    {bold}q / x{/bold}     : Exit Application
 
  {bold}{yellow-fg}Tree Explorer{/yellow-fg}{/bold}
@@ -742,6 +756,21 @@ export class View {
     return logWindow;
   }
 
+  /** a badge on the top border of the Info panel: how this connection is secured (RSA / ECC / none) */
+  private install_securityBadge(): void {
+    const info = this.model.getConnectionInfo();
+    this.securityBadge = blessed.text({
+      parent: this.area2,
+      top: 0,
+      right: 2,
+      height: 1,
+      width: "shrink",
+      tags: true,
+      content: ` ${securityBadgeTags(info.securityMode, info.securityPolicy)} {gray-fg}[e] endpoints{/gray-fg} `,
+    });
+    this.area2.append(this.securityBadge);
+  }
+
   public install_mainMenu(): blessed.Widgets.ListbarElement {
     const menuBarOptions: blessed.Widgets.ListbarOptions = {
       parent: this.area2,
@@ -766,53 +795,75 @@ export class View {
     const menuBar = blessed.listbar(menuBarOptions);
     this.area2.append(menuBar);
 
+    // while a modal panel is open, its own keys win over the menu shortcuts
+    const guard =
+      (fn: () => any) =>
+      (...args: any[]) => {
+        if (this.endpointViewer?.isOpen || this.screen.focused === this.filterInputElement) {
+          return;
+        }
+        return (fn as any)(...args);
+      };
     (menuBar as any).setItems({
-      Help: {
-        keys: ["?", "f1"],
-        callback: () => this._showHelpDialog(),
-      },
-      Write: {
-        keys: ["w"],
-        callback: () => this._onWriteSelectedItem(),
-      },
-      Exit: {
-        keys: ["q", "x"], //["C-c", "escape"],
-        callback: () => this._onExit(),
-      },
-      Stat: {
-        keys: ["s"],
-        callback: () => this._onDumpStatistics(),
-      },
-      Alarm: {
-        keys: ["a"],
+      Endpoints: {
+        keys: ["e"],
         callback: () => {
-          if (this.screen.focused !== this.referenceList) {
-            this._onToggleAlarmWindows();
+          if (this.screen.focused === this.filterInputElement) {
+            return;
+          }
+          if (this.endpointViewer.isOpen) {
+            this.endpointViewer.close();
+          } else {
+            this.endpointViewer.open().catch((err) => console.log("endpoint viewer:", err.message));
           }
         },
       },
+      Help: {
+        keys: ["?", "f1"],
+        callback: guard(() => this._showHelpDialog()),
+      },
+      Write: {
+        keys: ["w"],
+        callback: guard(() => this._onWriteSelectedItem()),
+      },
+      Exit: {
+        keys: ["q", "x"], //["C-c", "escape"],
+        callback: guard(() => this._onExit()),
+      },
+      Stat: {
+        keys: ["s"],
+        callback: guard(() => this._onDumpStatistics()),
+      },
+      Alarm: {
+        keys: ["a"],
+        callback: guard(() => {
+          if (this.screen.focused !== this.referenceList) {
+            this._onToggleAlarmWindows();
+          }
+        }),
+      },
       Call: {
         keys: ["k"],
-        callback: () => this._onCallMethodSelectedItem(),
+        callback: guard(() => this._onCallMethodSelectedItem()),
       },
       Reference: {
         keys: ["r"],
-        callback: () => this._toggleAttributeReference(),
+        callback: guard(() => this._toggleAttributeReference()),
       },
       Back: {
         keys: ["["],
-        callback: () => this._historyBack(),
+        callback: guard(() => this._historyBack()),
       },
       Forward: {
         keys: ["]"],
-        callback: () => this._historyForward(),
+        callback: guard(() => this._historyForward()),
       },
       Subtype: {
         keys: ["h"],
-        callback: () => {
+        callback: guard(() => {
           this.model.subtypeMode = !this.model.subtypeMode;
           this.populateTree();
-        },
+        }),
       },
     });
     return menuBar;
@@ -1168,11 +1219,23 @@ export class View {
     this.alarmBox!.hide();
   }
 
+  private _exiting = false;
+
   private async _onExit() {
-    console.log(chalk.red(" disconnecting .... "));
-    await this.model.disconnect();
-    console.log(chalk.green(" disconnected .... "));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    // a second [q] while we are already leaving must not disconnect twice
+    if (this._exiting) {
+      return;
+    }
+    this._exiting = true;
+    console.log(chalk.red(" exiting: disconnecting .... "));
+    try {
+      // do not hang on a server that does not answer any more
+      await Promise.race([this.model.disconnect(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+      console.log(chalk.green(" disconnected .... "));
+    } catch (err) {
+      console.log(chalk.yellow(" disconnect failed: " + (err as Error).message));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
 
     process.exit(0);
   }
