@@ -5,9 +5,10 @@
  */
 import chalk from "chalk";
 import { MessageSecurityMode } from "node-opcua-client";
+import { endpointPickedByMode, modesPickingEndpoint } from "../model/endpoints.js";
 import type { CertificateSummary, EndpointReport, EndpointSummary } from "../model/endpoints.js";
 import type { ClientCertificateInfo } from "../make_certificate.js";
-import { DEFAULT_ECC_POLICY, type PolicyInfo } from "../security/security.js";
+import { CONNECTION_MODES, DEFAULT_ECC_POLICY, type PolicyInfo } from "../security/security.js";
 
 export interface Painter {
   bold(s: string): string;
@@ -184,19 +185,52 @@ export function connectCommand(ep: EndpointSummary, url: string = ep.endpointUrl
   return `opcua-commander -e ${url} -s ${ep.securityModeName} -P ${ep.policy.name}`;
 }
 
-/** The most secure usable endpoint of a family; on a tie, the AEAD ECC policy that `--ecc` picks. */
-export function bestEndpointOf(report: EndpointReport, family: string): EndpointSummary | undefined {
-  return report.endpoints
-    .filter((e) => e.policy.family === family && e.policy.supported)
-    .reduce<EndpointSummary | undefined>(
-      (acc, e) =>
-        !acc || e.securityLevel > acc.securityLevel || (e.securityLevel === acc.securityLevel && e.policy.name === DEFAULT_ECC_POLICY) ? e : acc,
-      undefined
-    );
+export function modeCommand(mode: string, url: string): string {
+  return `opcua-commander -e ${url} --mode ${mode}`;
+}
+
+/**
+ * The command lines that open this endpoint, the one to prefer first: the `--mode`
+ * commands that pick it (they keep working when the server changes its offer), then
+ * the command that names its exact security mode and policy.
+ */
+export function connectCommands(report: EndpointReport, ep: EndpointSummary, url: string = report.endpointUrl): string[] {
+  const commands = modesPickingEndpoint(report, ep).map((mode) => modeCommand(mode, url));
+  if (ep.securityMode !== MessageSecurityMode.None) {
+    commands.push(connectCommand(ep, url));
+  }
+  return commands;
+}
+
+function shortEndpoint(ep: EndpointSummary, p: Painter): string {
+  return `${familyBadge(ep.policy, p)} ${modeShort(ep.securityMode)} · ${p.text(ep.policy.name)} ${p.dim(`(#${ep.index})`)}`;
+}
+
+/** The "Connect with" lines of an endpoint. */
+function connectLines(report: EndpointReport, ep: EndpointSummary, p: Painter): string[] {
+  const url = report.endpointUrl;
+  const lines: string[] = [];
+  const modes = modesPickingEndpoint(report, ep);
+  for (const mode of modes) {
+    lines.push(`  ${p.cyan(p.text(modeCommand(mode, url)))}`);
+  }
+  if (ep.securityMode !== MessageSecurityMode.None) {
+    lines.push(`  ${p.cyan(p.text(connectCommand(ep, url)))}  ${p.dim("(exact)")}`);
+  }
+  if (!ep.policy.supported) {
+    lines.push(`  ${p.red("opcua-commander does not support " + p.text(ep.policy.name))}`);
+  } else if (modes.length === 0 && (ep.policy.family === "rsa" || ep.policy.family === "ecc")) {
+    const picked = endpointPickedByMode(report, ep.policy.family);
+    if (picked) {
+      lines.push(`  ${p.dim(`--mode ${ep.policy.family} picks`)} ${shortEndpoint(picked, p)} ${p.dim("instead")}`);
+    }
+  }
+  return lines;
 }
 
 /** The detail view of one endpoint. */
-export function endpointDetailLines(ep: EndpointSummary, p: Painter, current: boolean, maxLevel: number, url?: string): string[] {
+export function endpointDetailLines(ep: EndpointSummary, p: Painter, current: boolean, report: EndpointReport): string[] {
+  const maxLevel = maxSecurityLevel(report);
   const lines: string[] = [];
   const title = `${p.bold(`Endpoint #${ep.index}`)}  ${familyBadge(ep.policy, p)}${current ? "  " + p.green("▶ current connection") : ""}`;
   lines.push(title);
@@ -240,7 +274,7 @@ export function endpointDetailLines(ep: EndpointSummary, p: Painter, current: bo
   }
   lines.push("");
   lines.push(p.bold("Connect with"));
-  lines.push(`  ${p.cyan(p.text(connectCommand(ep, url)))}`);
+  lines.push(...connectLines(report, ep, p));
   return lines;
 }
 
@@ -258,7 +292,7 @@ export function reportHeaderLines(report: EndpointReport, p: Painter): string[] 
   lines.push(`${p.dim("Offers  ")} ${rsa}   ${ecc}   ${unsecured}`);
   if (report.best) {
     lines.push(
-      `${p.dim("Best    ")} ${familyBadge(report.best.policy, p)} ${modeShort(report.best.securityMode)} · ${p.text(report.best.policy.name)} ${p.dim(`(#${report.best.index}, level ${report.best.securityLevel})`)}`
+      `${p.dim("Best    ")} ${familyBadge(report.best.policy, p)} ${modeShort(report.best.securityMode)} · ${p.text(report.best.policy.name)} ${p.dim(`(#${report.best.index}, level ${report.best.securityLevel})`)}  ${p.cyan("--mode auto")}`
     );
   }
   return lines;
@@ -325,15 +359,15 @@ export function renderEndpointReport(report: EndpointReport, certificates: Clien
 
   out.push("");
   out.push(rule);
-  out.push("  " + p.bold("Connect with"));
-  for (const [family, label] of [
-    ["ecc", p.bold(p.magenta("ECC "))],
-    ["rsa", p.bold(p.blue("RSA "))],
-    ["none", p.red("NONE")],
-  ] as const) {
-    const ep = bestEndpointOf(report, family);
+  out.push("  " + p.bold("Connect with") + p.dim("  (--mode lets opcua-commander pick the endpoint; -P / -s name one)"));
+  const width = Math.max(...CONNECTION_MODES.map((m) => modeCommand(m, report.endpointUrl).length));
+  for (const mode of CONNECTION_MODES) {
+    const ep = endpointPickedByMode(report, mode);
+    const command = modeCommand(mode, report.endpointUrl);
     if (ep) {
-      out.push(`  ${label} ${p.cyan(connectCommand(ep, report.endpointUrl))}`);
+      out.push(`  ${p.cyan(command.padEnd(width))}  → ${shortEndpoint(ep, p)}`);
+    } else {
+      out.push(`  ${p.dim(command.padEnd(width))}  ${p.dim(`→ no ${mode === "none" ? "unsecured" : mode.toUpperCase()} endpoint`)}`);
     }
   }
 

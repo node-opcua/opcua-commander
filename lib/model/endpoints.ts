@@ -14,6 +14,7 @@ import {
 import type { OPCUACertificateManager } from "node-opcua-certificate-manager";
 
 import {
+  ConnectionMode,
   DEFAULT_ECC_POLICY,
   describePolicy,
   EndpointFamily,
@@ -77,7 +78,7 @@ export interface EndpointReport {
   hasEcc: boolean;
   /** ECC policies offered by the server */
   eccPolicies: string[];
-  /** the most secure endpoint this client can use (highest securityLevel) */
+  /** the endpoint `--mode auto` connects to */
   best?: EndpointSummary;
 }
 
@@ -209,18 +210,16 @@ export function buildEndpointReport(endpointUrl: string, endpoints: EndpointDesc
     : undefined;
 
   const eccPolicies = [...new Set(summaries.filter((s) => s.policy.family === "ecc").map((s) => s.policy.name))];
-  const usable = summaries.filter((s) => s.policy.supported && s.securityMode !== MessageSecurityMode.Invalid);
-  const best = usable.reduce<EndpointSummary | undefined>((acc, s) => (!acc || s.securityLevel > acc.securityLevel ? s : acc), undefined);
-
-  return {
+  const report: EndpointReport = {
     endpointUrl,
     server,
     endpoints: summaries,
     hasRsa: summaries.some((s) => s.policy.family === "rsa"),
     hasEcc: eccPolicies.length > 0,
     eccPolicies,
-    best,
   };
+  report.best = chooseSecureEndpoint(report)?.endpoint;
+  return report;
 }
 
 export function findMatchingEndpoint(
@@ -291,6 +290,28 @@ export function chooseSecureEndpoint(report: EndpointReport, options: { family?:
     (candidates.length > 1 ? "s" : "") +
     (notes.length ? `; ${notes.join("; ")}` : "");
   return { endpoint: best, reason };
+}
+
+/**
+ * The endpoint each `--mode` would connect to on this server. `none` stands for any
+ * unsecured endpoint: `--mode none` does not look at the endpoints.
+ */
+export function endpointPickedByMode(report: EndpointReport, mode: ConnectionMode): EndpointSummary | undefined {
+  if (mode === "none") {
+    return report.endpoints.find((e) => e.securityMode === MessageSecurityMode.None);
+  }
+  return chooseSecureEndpoint(report, { family: mode === "auto" ? "any" : mode })?.endpoint;
+}
+
+/** the modes of `--mode` that connect to this endpoint, in the order auto, ecc, rsa, none */
+export function modesPickingEndpoint(report: EndpointReport, endpoint: EndpointSummary): ConnectionMode[] {
+  const modes: ConnectionMode[] = ["auto", "ecc", "rsa", "none"];
+  return modes.filter((mode) => {
+    if (mode === "none") {
+      return endpoint.securityMode === MessageSecurityMode.None;
+    }
+    return endpointPickedByMode(report, mode)?.index === endpoint.index;
+  });
 }
 
 export interface DiscoverOptions {

@@ -8,7 +8,7 @@ import type { Model } from "../model/model.js";
 import type { EndpointReport, EndpointSummary } from "../model/endpoints.js";
 import {
   clientCertificateLines,
-  connectCommand,
+  connectCommands,
   endpointDetailLines,
   endpointRow,
   maxSecurityLevel,
@@ -117,7 +117,7 @@ export class EndpointViewer {
       height: 1,
       tags: true,
       content:
-        " {yellow-fg}↑/↓{/yellow-fg} select  {yellow-fg}Tab{/yellow-fg} list/details  {yellow-fg}Enter{/yellow-fg} log connect command  " +
+        " {yellow-fg}↑/↓{/yellow-fg} select  {yellow-fg}Tab{/yellow-fg} list/details  {yellow-fg}Enter{/yellow-fg} log --mode / connect command  " +
         "{yellow-fg}c{/yellow-fg} client certificates  {yellow-fg}R{/yellow-fg} refresh  {yellow-fg}Esc/q{/yellow-fg} close",
     });
 
@@ -185,7 +185,7 @@ export class EndpointViewer {
     const ep: EndpointSummary | undefined = this.report.endpoints[index];
     const lines: string[] = [];
     if (ep) {
-      lines.push(...endpointDetailLines(ep, p, index === this.currentIndex, maxSecurityLevel(this.report), this.report.endpointUrl));
+      lines.push(...endpointDetailLines(ep, p, index === this.currentIndex, this.report));
     }
     if (this.showClient) {
       lines.push("");
@@ -204,7 +204,8 @@ export class EndpointViewer {
     const index = (this.list as any)?.selected ?? 0;
     const ep = this.report?.endpoints[index];
     if (ep) {
-      console.log("connect to endpoint #" + ep.index + " with: " + connectCommand(ep, this.report!.endpointUrl));
+      const [command] = connectCommands(this.report!, ep);
+      console.log("connect to endpoint #" + ep.index + " with: " + command);
     }
   }
 

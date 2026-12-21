@@ -8,8 +8,8 @@ import { MessageSecurityMode, NodeClass, SecurityPolicy, UserTokenType } from "n
 
 import { Model } from "../lib/model/model.js";
 import { makeCertificate } from "../lib/make_certificate.js";
-import { chooseSecureEndpoint, discoverEndpoints, findMatchingEndpoint } from "../lib/model/endpoints.js";
-import { renderEndpointReport } from "../lib/view/endpoint_format.js";
+import { chooseSecureEndpoint, discoverEndpoints, findMatchingEndpoint, modesPickingEndpoint } from "../lib/model/endpoints.js";
+import { connectCommands, renderEndpointReport } from "../lib/view/endpoint_format.js";
 import { describePolicy, isEccPolicy, resolveSecuritySettings } from "../lib/security/security.js";
 
 const ECC_POLICIES = [SecurityPolicy.ECC_nistP256, SecurityPolicy.ECC_nistP256_AesGcm, SecurityPolicy.ECC_nistP256_ChaChaPoly];
@@ -91,7 +91,12 @@ describe("ECC (Elliptic Curve Cryptography) connectivity", () => {
 
     const text = renderEndpointReport(report, certificates);
     expect(text).toContain("ECC_nistP256_ChaChaPoly");
-    expect(text).toContain("--ecc");
+    expect(text).toContain("--mode ecc");
+    expect(text).toContain("--mode auto");
+
+    // the viewer suggests --mode ecc for the ECC endpoint that --mode ecc picks
+    expect(modesPickingEndpoint(report, eccEndpoint)).toEqual(["ecc"]);
+    expect(connectCommands(report, eccEndpoint)[0]).toBe(`opcua-commander -e ${endpointUrl} --mode ecc`);
   }, 30000);
 
   for (const policy of ECC_POLICIES) {

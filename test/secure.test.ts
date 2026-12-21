@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { MessageSecurityMode } from "node-opcua-client";
-import { chooseSecureEndpoint, EndpointReport, EndpointSummary } from "../lib/model/endpoints.js";
+import { chooseSecureEndpoint, EndpointReport, EndpointSummary, modesPickingEndpoint } from "../lib/model/endpoints.js";
+import { connectCommands } from "../lib/view/endpoint_format.js";
 import { describePolicy, resolveSecuritySettings, securityModeName } from "../lib/security/security.js";
 
 function ep(index: number, mode: MessageSecurityMode, policy: string, securityLevel: number): EndpointSummary {
@@ -98,5 +99,34 @@ describe("--secure: command line", () => {
   it("refuses an explicit policy or mode", () => {
     expect(() => resolveSecuritySettings({ secure: true, P: "Basic256Sha256" })).toThrow(/--secure/);
     expect(() => resolveSecuritySettings({ secure: true, securityMode: "Sign" })).toThrow(/--secure/);
+  });
+});
+
+describe("connect commands of the endpoint viewer", () => {
+  const r = report(
+    ep(1, None, "None", 1),
+    ep(2, SignAndEncrypt, "Basic256Sha256", 206),
+    ep(3, SignAndEncrypt, "Aes256_Sha256_RsaPss", 207),
+    ep(4, SignAndEncrypt, "ECC_nistP256_AesGcm", 205),
+    ep(5, SignAndEncrypt, "ECC_nistP256", 205)
+  );
+  const [none, basic, pss, eccGcm, ecc] = r.endpoints;
+
+  it("lists the --mode values that reach each endpoint", () => {
+    expect(modesPickingEndpoint(r, pss)).toEqual(["auto", "rsa"]);
+    expect(modesPickingEndpoint(r, eccGcm)).toEqual(["ecc"]);
+    expect(modesPickingEndpoint(r, none)).toEqual(["none"]);
+    expect(modesPickingEndpoint(r, basic)).toEqual([]);
+    expect(modesPickingEndpoint(r, ecc)).toEqual([]);
+  });
+
+  it("puts the --mode commands first, then the exact command", () => {
+    expect(connectCommands(r, pss)).toEqual([
+      "opcua-commander -e opc.tcp://server:4840 --mode auto",
+      "opcua-commander -e opc.tcp://server:4840 --mode rsa",
+      "opcua-commander -e opc.tcp://server:4840 -s SignAndEncrypt -P Aes256_Sha256_RsaPss",
+    ]);
+    expect(connectCommands(r, none)).toEqual(["opcua-commander -e opc.tcp://server:4840 --mode none"]);
+    expect(connectCommands(r, basic)).toEqual(["opcua-commander -e opc.tcp://server:4840 -s SignAndEncrypt -P Basic256Sha256"]);
   });
 });
