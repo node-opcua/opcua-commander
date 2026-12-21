@@ -44,21 +44,30 @@ opcua-commander -e opc.tcp://localhost:4840 --ecc -P ECC_nistP256_ChaChaPoly
 
 > ⚠️ The ECC security policies are **experimental** in node-opcua. Use them to test and interoperate, not yet where security really matters.
 
-### 🛡️ `--secure`: The Best Policy Both Sides Support (New!)
-Don't know which policy a server speaks? Let opcua-commander work it out:
+### 🛡️ `--mode auto|ecc|rsa|none`: Let the Server Decide (New!)
+Don't know which policy a server speaks? Name the kind of security you want, and opcua-commander picks the endpoint:
 
 ```bash
-opcua-commander -e opc.tcp://localhost:4840 --secure          # best secure policy, RSA first
-opcua-commander -e opc.tcp://localhost:4840 --secure --ecc    # best ECC policy
+opcua-commander -e opc.tcp://localhost:4840 --mode auto    # the most secure policy both sides support, RSA first
+opcua-commander -e opc.tcp://localhost:4840 --mode ecc     # the most secure ECC (Elliptic Curve) policy
+opcua-commander -e opc.tcp://localhost:4840 --mode rsa     # the most secure RSA policy
+opcua-commander -e opc.tcp://localhost:4840 --mode none    # no security at all
 ```
 
-`--secure` reads the server's endpoints and picks one, in this order of preference:
+| Mode | Picks |
+| --- | --- |
+| `auto` | the best secure endpoint: **RSA over ECC** for the widest compatibility, ECC only when the server offers nothing else |
+| `ecc` | the best ECC endpoint (`ECC_nistP256*`); fails if the server has none |
+| `rsa` | the best RSA endpoint; fails if the server has none |
+| `none` | `SecurityPolicy None`, `MessageSecurityMode None`, without asking the server |
+
+For `auto`, `ecc` and `rsa`, opcua-commander reads the server's endpoints and prefers, in order:
 1. a secured endpoint whose policy opcua-commander supports (never `None`);
 2. `SignAndEncrypt` over `Sign`, and a current policy over a deprecated one (`Basic128Rsa15`, `Basic256`);
-3. **RSA over ECC**, for the widest compatibility: ECC is used only when the server offers nothing else, or with `--ecc`;
-4. the highest `SecurityLevel` advertised by the server.
+3. the highest `SecurityLevel` advertised by the server.
 
-It prints the endpoint it picked and why.
+It prints the endpoint it picked and why. `--mode` replaces `-s` / `-P`: use those instead to choose the exact policy yourself.
+`--secure` is a shortcut for `--mode auto` (and `--secure --ecc` for `--mode ecc`).
 
 ### 🔭 Endpoint Viewer (New!)
 Press **`e`** in the application to open the Endpoint Viewer, or run `opcua-commander --endpoints` to print the same information in your terminal and exit.
@@ -168,7 +177,8 @@ node bin/opcua-commander -e opc.tcp://localhost:26543
 | `-s, --securityMode <mode>` | `None`, `Sign` or `SignAndEncrypt` |
 | `-P, -y, --securityPolicy <policy>` | an RSA or ECC policy, e.g. `Aes256_Sha256_RsaPss`, `ECC_nistP256_AesGcm` |
 | `--ecc` | connect with ECC: `ECC_nistP256_AesGcm` + `SignAndEncrypt`, unless `-P` / `-s` say otherwise |
-| `--secure` | the most secure policy both sides support (RSA first; with `--ecc`, ECC only) |
+| `-m, --mode <mode>` | `auto`, `ecc`, `rsa` or `none`: pick the endpoint from what the server offers |
+| `--secure` | same as `--mode auto` (with `--ecc`: `--mode ecc`) |
 | `-l, --endpoints` | print the server's endpoints, certificates and connect commands, then exit |
 
 ### 🧪 Try ECC Locally

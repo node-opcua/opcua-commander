@@ -36,7 +36,7 @@
     "demo:secure": "node bin/opcua-commander -e opc.tcp://opcuademo.sterfive.com:26543 -s=SignAndEncrypt -P=Aes128_Sha256_RsaOaep -u=user1 -p=password1",
     "demo:secure2": "node bin/opcua-commander -e opc.tcp://opcuademo.sterfive.com:26543 -s=SignAndEncrypt -P=Basic256Sha256 -u=user1 -p=password1",
     "demo": "node bin/opcua-commander -e opc.tcp://opcuademo.sterfive.com:26543 -s=None -u=user1 -p=password1",
-    "demo:auto": "node bin/opcua-commander -e opc.tcp://opcuademo.sterfive.com:26543 --secure -u=user1 -p=password1",
+    "demo:auto": "node bin/opcua-commander -e opc.tcp://opcuademo.sterfive.com:26543 --mode auto -u=user1 -p=password1",
     "demo:endpoints": "node bin/opcua-commander -e opc.tcp://opcuademo.sterfive.com:26543 --endpoints",
     "demo:ecc": "node bin/opcua-commander -e opc.tcp://localhost:4334 --ecc",
     "snap": "bash ./buildsnap.sh"

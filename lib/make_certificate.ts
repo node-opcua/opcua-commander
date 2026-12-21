@@ -67,6 +67,8 @@ export async function makeCertificate(options: MakeCertificateOptions = {}) {
             validity: 365 * 10,
         });
     }
+    // only needed to make the certificate: stop its file watchers
+    await certificateManager.dispose();
 
     const certificates: ClientCertificateInfo[] = [
         { family: "rsa", certificateType: "RsaSha256", certificateFile, privateKeyFile },

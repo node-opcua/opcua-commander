@@ -213,8 +213,34 @@ export interface SecurityOptions {
   securityPolicy?: string;
   P?: string;
   ecc?: boolean;
-  /** pick the mode and policy from what the server offers */
+  /** pick the mode and policy from what the server offers (= `--mode auto`) */
   secure?: boolean;
+  /** `--mode auto|ecc|rsa|none` */
+  mode?: string;
+}
+
+/**
+ * `--mode`: which security opcua-commander should use, without naming a policy.
+ * - `auto`: the most secure endpoint both sides support, RSA first, ECC when there is nothing else
+ * - `ecc`:  the most secure ECC endpoint (Elliptic Curve Cryptography)
+ * - `rsa`:  the most secure RSA endpoint
+ * - `none`: no security (SecurityPolicy None, MessageSecurityMode None)
+ */
+export type ConnectionMode = "auto" | "ecc" | "rsa" | "none";
+export const CONNECTION_MODES: readonly ConnectionMode[] = ["auto", "ecc", "rsa", "none"];
+
+/** the key family `--mode` restricts the choice of endpoint to */
+export type EndpointFamily = "any" | "rsa" | "ecc";
+
+export function parseConnectionMode(input: string | undefined | null): ConnectionMode | undefined {
+  if (input === undefined || input === null || `${input}`.trim() === "") {
+    return undefined;
+  }
+  const mode = `${input}`.trim().toLowerCase() as ConnectionMode;
+  if (!CONNECTION_MODES.includes(mode)) {
+    throw new Error(`Unknown --mode "${input}".\nValid modes are: ${CONNECTION_MODES.join(", ")}`);
+  }
+  return mode;
 }
 
 export interface SecuritySettings {
@@ -223,10 +249,11 @@ export interface SecuritySettings {
   /** notes worth showing to the user, e.g. a mode that was picked for them */
   notes: string[];
   /**
-   * set by `--secure`: the mode and policy are not known yet, they are chosen from
-   * the server's endpoints (see chooseSecureEndpoint). `eccOnly` comes from `--ecc`.
+   * set by `--mode auto|ecc|rsa` (or `--secure [--ecc]`): the mode and policy are not
+   * known yet, they are chosen from the server's endpoints (see chooseSecureEndpoint).
+   * `option` is what the user typed, for messages.
    */
-  auto?: { eccOnly: boolean };
+  auto?: { family: EndpointFamily; option: string };
 }
 
 /**
@@ -244,6 +271,31 @@ export function resolveSecuritySettings(argv: SecurityOptions): SecuritySettings
   let policy = parseSecurityPolicy(policyInput);
   let mode = parseSecurityMode(argv.securityMode);
 
+  const connectionMode = parseConnectionMode(argv.mode);
+  if (connectionMode !== undefined) {
+    const others = [
+      argv.secure && "--secure",
+      argv.ecc && "--ecc",
+      policy !== undefined && "-P / -y",
+      mode !== undefined && "-s",
+    ].filter(Boolean);
+    if (others.length) {
+      throw new Error(
+        `--mode ${connectionMode} cannot be combined with ${others.join(", ")}: --mode picks the security mode and policy itself.\n` +
+          `To choose a policy yourself, use -P (and -s) without --mode.`
+      );
+    }
+    if (connectionMode === "none") {
+      return { securityMode: MessageSecurityMode.None, securityPolicy: SecurityPolicy.None, notes };
+    }
+    return {
+      securityMode: MessageSecurityMode.None,
+      securityPolicy: SecurityPolicy.None,
+      notes,
+      auto: { family: connectionMode === "auto" ? "any" : connectionMode, option: `--mode ${connectionMode}` },
+    };
+  }
+
   if (argv.secure) {
     if (policy !== undefined || mode !== undefined) {
       throw new Error(`--secure picks the security mode and policy from what the server offers: drop -s / -P / -y, or drop --secure.`);
@@ -252,7 +304,7 @@ export function resolveSecuritySettings(argv: SecurityOptions): SecuritySettings
       securityMode: MessageSecurityMode.None,
       securityPolicy: SecurityPolicy.None,
       notes,
-      auto: { eccOnly: !!argv.ecc },
+      auto: argv.ecc ? { family: "ecc", option: "--secure --ecc" } : { family: "any", option: "--secure" },
     };
   }
 

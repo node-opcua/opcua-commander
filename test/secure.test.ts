@@ -40,8 +40,8 @@ describe("--secure: chooseSecureEndpoint", () => {
 
   it("with --ecc, only considers ECC endpoints", () => {
     const r = report(ep(1, SignAndEncrypt, "Aes256_Sha256_RsaPss", 250), ep(2, SignAndEncrypt, "ECC_nistP256_ChaChaPoly", 205));
-    expect(chooseSecureEndpoint(r, { eccOnly: true })!.endpoint.index).toBe(2);
-    expect(chooseSecureEndpoint(report(ep(1, SignAndEncrypt, "Basic256Sha256", 1)), { eccOnly: true })).toBeUndefined();
+    expect(chooseSecureEndpoint(r, { family: "ecc" })!.endpoint.index).toBe(2);
+    expect(chooseSecureEndpoint(report(ep(1, SignAndEncrypt, "Basic256Sha256", 1)), { family: "ecc" })).toBeUndefined();
   });
 
   it("avoids deprecated policies and Sign-only endpoints when there is a choice", () => {
@@ -62,10 +62,38 @@ describe("--secure: chooseSecureEndpoint", () => {
   });
 });
 
+describe("--mode rsa", () => {
+  it("only considers RSA endpoints, even when an ECC one has a higher level", () => {
+    const r = report(ep(1, SignAndEncrypt, "ECC_nistP256_AesGcm", 250), ep(2, Sign, "Basic256Sha256", 100), ep(3, SignAndEncrypt, "Aes128_Sha256_RsaOaep", 200));
+    expect(chooseSecureEndpoint(r, { family: "rsa" })!.endpoint.index).toBe(3);
+    expect(chooseSecureEndpoint(report(ep(1, SignAndEncrypt, "ECC_nistP256", 9)), { family: "rsa" })).toBeUndefined();
+  });
+});
+
+describe("--mode: command line", () => {
+  it("auto, ecc and rsa defer the choice to the server's endpoints", () => {
+    expect(resolveSecuritySettings({ mode: "auto" }).auto).toEqual({ family: "any", option: "--mode auto" });
+    expect(resolveSecuritySettings({ mode: "ECC" }).auto).toEqual({ family: "ecc", option: "--mode ecc" });
+    expect(resolveSecuritySettings({ mode: "rsa" }).auto).toEqual({ family: "rsa", option: "--mode rsa" });
+  });
+  it("none means no security, without asking the server", () => {
+    const s = resolveSecuritySettings({ mode: "none" });
+    expect(s.auto).toBeUndefined();
+    expect(s.securityMode).toBe(None);
+  });
+  it("rejects an unknown mode, and the options it replaces", () => {
+    expect(() => resolveSecuritySettings({ mode: "fast" })).toThrow(/auto, ecc, rsa, none/);
+    expect(() => resolveSecuritySettings({ mode: "rsa", P: "Basic256Sha256" })).toThrow(/-P/);
+    expect(() => resolveSecuritySettings({ mode: "auto", securityMode: "Sign" })).toThrow(/-s/);
+    expect(() => resolveSecuritySettings({ mode: "ecc", ecc: true })).toThrow(/--ecc/);
+    expect(() => resolveSecuritySettings({ mode: "auto", secure: true })).toThrow(/--secure/);
+  });
+});
+
 describe("--secure: command line", () => {
-  it("defers the choice to the server's endpoints", () => {
-    expect(resolveSecuritySettings({ secure: true }).auto).toEqual({ eccOnly: false });
-    expect(resolveSecuritySettings({ secure: true, ecc: true }).auto).toEqual({ eccOnly: true });
+  it("is --mode auto, and --mode ecc with --ecc", () => {
+    expect(resolveSecuritySettings({ secure: true }).auto).toEqual({ family: "any", option: "--secure" });
+    expect(resolveSecuritySettings({ secure: true, ecc: true }).auto).toEqual({ family: "ecc", option: "--secure --ecc" });
   });
   it("refuses an explicit policy or mode", () => {
     expect(() => resolveSecuritySettings({ secure: true, P: "Basic256Sha256" })).toThrow(/--secure/);

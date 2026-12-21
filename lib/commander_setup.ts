@@ -19,10 +19,10 @@ program
   .option("-P <policy>", "the security policy (alias for -y)")
   .option("--ecc", "connect with Elliptic Curve Cryptography: ECC_nistP256_AesGcm + SignAndEncrypt unless -P / -s say otherwise", false)
   .option(
-    "--secure",
-    "pick the most secure policy that both the server and opcua-commander support (SignAndEncrypt, RSA first; with --ecc: ECC only)",
-    false
+    "-m, --mode <mode>",
+    "pick the security from what the server offers: auto (most secure, RSA first, ECC if nothing else), ecc (best ECC endpoint), rsa (best RSA endpoint), none (no security)"
   )
+  .option("--secure", "same as --mode auto (with --ecc: same as --mode ecc)", false)
   .option("-l, --endpoints", "list the endpoints of the server (security modes, RSA / ECC policies, certificates) and exit", false)
   .option("--showNamespace", "show namespace index in the tree", false)
   .addHelpText(
@@ -30,8 +30,10 @@ program
     `
 Examples:
   $ opcua-commander -e opc.tcp://localhost:4840 --endpoints        list what the server offers
-  $ opcua-commander -e opc.tcp://localhost:4840 --secure           best secure policy both sides support
-  $ opcua-commander -e opc.tcp://localhost:4840 --secure --ecc     best ECC policy both sides support
+  $ opcua-commander -e opc.tcp://localhost:4840 --mode auto        best secure policy both sides support
+  $ opcua-commander -e opc.tcp://localhost:4840 --mode ecc         best ECC policy both sides support
+  $ opcua-commander -e opc.tcp://localhost:4840 --mode rsa         best RSA policy both sides support
+  $ opcua-commander -e opc.tcp://localhost:4840 --mode none        no security
   $ opcua-commander -e opc.tcp://localhost:4840 --ecc              ECC (NIST P-256) + AES-128-GCM
   $ opcua-commander -e opc.tcp://localhost:4840 --ecc -P ECC_nistP256_ChaChaPoly
   $ opcua-commander -e opc.tcp://localhost:4840 -P Aes256_Sha256_RsaPss -u user1 -p password1

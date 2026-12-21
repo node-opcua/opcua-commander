@@ -13,7 +13,14 @@ import {
 } from "node-opcua-client";
 import type { OPCUACertificateManager } from "node-opcua-certificate-manager";
 
-import { DEFAULT_ECC_POLICY, describePolicy, PolicyInfo, securityModeName, SUPPORTED_POLICIES } from "../security/security.js";
+import {
+  DEFAULT_ECC_POLICY,
+  describePolicy,
+  EndpointFamily,
+  PolicyInfo,
+  securityModeName,
+  SUPPORTED_POLICIES,
+} from "../security/security.js";
 
 export interface CertificateSummary {
   subject: string;
@@ -231,27 +238,28 @@ export interface SecureChoice {
 }
 
 /**
- * The endpoint that `--secure` connects to: the most secure endpoint that both
- * the server and this client support.
+ * The endpoint that `--mode auto|ecc|rsa` (and `--secure`) connects to: the most
+ * secure endpoint that both the server and this client support.
  *
  * 1. a secured endpoint (Sign or SignAndEncrypt) whose policy this client supports;
  * 2. SignAndEncrypt rather than Sign, and a current policy rather than a deprecated one
  *    (Basic128Rsa15, Basic256), each only when there is a choice;
  * 3. RSA rather than ECC, because RSA is what every OPC UA stack speaks and the ECC
  *    policies are still experimental: ECC is picked only when the server offers nothing
- *    else, or when `eccOnly` (`--secure --ecc`) asks for it;
+ *    else. `family` "ecc" (`--mode ecc`) or "rsa" (`--mode rsa`) only considers that family;
  * 4. the highest SecurityLevel the server gives; on a tie, the stronger policy
  *    (Aes256_Sha256_RsaPss over Basic256Sha256, ECC_nistP256_AesGcm over ECC_nistP256).
  */
-export function chooseSecureEndpoint(report: EndpointReport, options: { eccOnly?: boolean } = {}): SecureChoice | undefined {
+export function chooseSecureEndpoint(report: EndpointReport, options: { family?: EndpointFamily } = {}): SecureChoice | undefined {
+  const family = options.family ?? "any";
   let candidates = report.endpoints.filter(
     (e) =>
       e.policy.supported &&
       e.policy.family !== "none" &&
       (e.securityMode === MessageSecurityMode.Sign || e.securityMode === MessageSecurityMode.SignAndEncrypt)
   );
-  if (options.eccOnly) {
-    candidates = candidates.filter((e) => e.policy.family === "ecc");
+  if (family !== "any") {
+    candidates = candidates.filter((e) => e.policy.family === family);
   }
   if (candidates.length === 0) {
     return undefined;
@@ -267,7 +275,7 @@ export function chooseSecureEndpoint(report: EndpointReport, options: { eccOnly?
   };
   narrow((e) => e.securityMode === MessageSecurityMode.SignAndEncrypt, "the server offers no SignAndEncrypt endpoint: messages are signed, not encrypted");
   narrow((e) => e.policy.status !== "deprecated", "the server only offers deprecated policies");
-  if (!options.eccOnly) {
+  if (family === "any") {
     narrow((e) => e.policy.family === "rsa", "the server offers no RSA endpoint: using ECC");
   }
 
@@ -277,9 +285,9 @@ export function chooseSecureEndpoint(report: EndpointReport, options: { eccOnly?
     e.securityLevel > acc.securityLevel || (e.securityLevel === acc.securityLevel && strength(e) > strength(acc)) ? e : acc
   );
 
-  const family = best.policy.family === "ecc" ? "ECC" : "RSA";
+  const familyName = best.policy.family === "ecc" ? "ECC" : "RSA";
   const reason =
-    `highest security level (${best.securityLevel}) among ${candidates.length} compatible ${family} ${best.securityModeName} endpoint` +
+    `highest security level (${best.securityLevel}) among ${candidates.length} compatible ${familyName} ${best.securityModeName} endpoint` +
     (candidates.length > 1 ? "s" : "") +
     (notes.length ? `; ${notes.join("; ")}` : "");
   return { endpoint: best, reason };

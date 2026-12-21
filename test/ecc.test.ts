@@ -17,12 +17,21 @@ const ECC_POLICIES = [SecurityPolicy.ECC_nistP256, SecurityPolicy.ECC_nistP256_A
 describe("ECC (Elliptic Curve Cryptography) connectivity", () => {
   let server: OPCUAServer;
   let tmp: string;
+  let serverCertificateManager: ServerCertificateManager;
+  // every certificate manager watches its PKI folder: they must be disposed before the
+  // folder is removed, or Windows reports EPERM from the watchers
+  const managers: { dispose(): Promise<void> }[] = [];
+  const cert = async (options: Parameters<typeof makeCertificate>[0]) => {
+    const result = await makeCertificate(options);
+    managers.push(result.clientCertificateManager);
+    return result;
+  };
   const port = 4336;
   const endpointUrl = `opc.tcp://localhost:${port}`;
 
   beforeAll(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "opcua-commander-ecc-"));
-    const serverCertificateManager = new ServerCertificateManager({
+    serverCertificateManager = new ServerCertificateManager({
       rootFolder: path.join(tmp, "server-pki"),
       automaticallyAcceptUnknownCertificate: true,
     });
@@ -40,11 +49,12 @@ describe("ECC (Elliptic Curve Cryptography) connectivity", () => {
 
   afterAll(async () => {
     await server?.shutdown();
+    await Promise.all([...managers, serverCertificateManager].filter(Boolean).map((m) => m.dispose()));
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   it("makes an ECC P-256 client certificate next to the RSA one", async () => {
-    const { certificates } = await makeCertificate({ pkiFolder: path.join(tmp, "client-pki"), silent: true });
+    const { certificates } = await cert({ pkiFolder: path.join(tmp, "client-pki"), silent: true });
     expect(certificates.map((c) => c.family)).toEqual(["rsa", "ecc"]);
     const ecc = certificates.find((c) => c.family === "ecc")!;
     expect(ecc.certificateType).toBe("EccNistP256");
@@ -52,7 +62,7 @@ describe("ECC (Elliptic Curve Cryptography) connectivity", () => {
   });
 
   it("discovers the ECC endpoints of the server and describes their certificates", async () => {
-    const { clientCertificateManager, certificateFile, applicationName, applicationUri, certificates } = await makeCertificate({
+    const { clientCertificateManager, certificateFile, applicationName, applicationUri, certificates } = await cert({
       pkiFolder: path.join(tmp, "client-pki"),
       silent: true,
     });
@@ -73,9 +83,9 @@ describe("ECC (Elliptic Curve Cryptography) connectivity", () => {
     const rsaEndpoint = findMatchingEndpoint(report, MessageSecurityMode.SignAndEncrypt, SecurityPolicy.Basic256Sha256)!;
     expect(rsaEndpoint.serverCertificate?.keyType).toBe("rsa");
 
-    // --secure prefers RSA, --secure --ecc stays on ECC
+    // --mode auto prefers RSA, --mode ecc stays on ECC
     expect(chooseSecureEndpoint(report)!.endpoint.policy.family).toBe("rsa");
-    const eccChoice = chooseSecureEndpoint(report, { eccOnly: true })!;
+    const eccChoice = chooseSecureEndpoint(report, { family: "ecc" })!;
     expect(eccChoice.endpoint.policy.family).toBe("ecc");
     expect(eccChoice.endpoint.securityMode).toBe(MessageSecurityMode.SignAndEncrypt);
 
@@ -87,7 +97,7 @@ describe("ECC (Elliptic Curve Cryptography) connectivity", () => {
   for (const policy of ECC_POLICIES) {
     const name = describePolicy(policy).name;
     it(`connects, browses and reads over ${name}`, async () => {
-      const { certificateFile, clientCertificateManager, applicationName, applicationUri, certificates } = await makeCertificate({
+      const { certificateFile, clientCertificateManager, applicationName, applicationUri, certificates } = await cert({
         pkiFolder: path.join(tmp, "client-pki"),
         silent: true,
       });
