@@ -4,6 +4,8 @@ const {
     DataType, 
     StatusCodes, 
     makeApplicationUrn,
+    MessageSecurityMode,
+    SecurityPolicy,
 } = require("node-opcua");
 const { readCertificate } = require("node-opcua-crypto");
 const { OPCUACertificateManager } = require("node-opcua-certificate-manager");
@@ -49,6 +51,18 @@ async function main() {
 
     const server = new OPCUAServer({
         port: 4334,
+        // RSA and ECC (Elliptic Curve Cryptography) endpoints, so that opcua-commander's
+        // endpoint viewer and --ecc can be tried: `opcua-commander -e opc.tcp://localhost:4334 --endpoints`
+        securityModes: [MessageSecurityMode.None, MessageSecurityMode.Sign, MessageSecurityMode.SignAndEncrypt],
+        securityPolicies: [
+            SecurityPolicy.None,
+            SecurityPolicy.Basic256Sha256,
+            SecurityPolicy.Aes128_Sha256_RsaOaep,
+            SecurityPolicy.Aes256_Sha256_RsaPss,
+            SecurityPolicy.ECC_nistP256,
+            SecurityPolicy.ECC_nistP256_AesGcm,
+            SecurityPolicy.ECC_nistP256_ChaChaPoly,
+        ],
         applicationUri,
         serverInfo: {
             applicationUri, 

@@ -1,10 +1,11 @@
 import { Command } from "commander";
+import { SUPPORTED_POLICIES } from "./security/security.js";
 
 export const program = new Command();
 
 program
   .name("opcua-commander")
-  .description("OPCUA TUI Client")
+  .description("OPCUA TUI Client - RSA and ECC (Elliptic Curve Cryptography) secure connections")
   .argument("[endpoint]", "the endpoint to connect to", "opc.tcp://localhost:26543")
   .option("-e, --endpoint <endpoint>", "the endpoint to connect to")
   .option("-u, --userName <name>", "the user name for user name authentication")
@@ -13,7 +14,28 @@ program
   .option("-k, --userCertificatePrivateKey <path>", "the path to the user certificate private key file (PEM format)")
   .option("-n, --certificateFile <path>", "the path to the client certificate file (PEM format)")
   .option("-v, --privateKeyFile <path>", "the path to the client private key file (PEM format)")
-  .option("-s, --securityMode <mode>", "the security mode (None, Sign, SignAndEncrypt)", "None")
-  .option("-y, --securityPolicy <policy>", "the security policy (Basic128Rsa15, Basic256, Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss)")
+  .option("-s, --securityMode <mode>", "the security mode (None, Sign, SignAndEncrypt); defaults to SignAndEncrypt when a policy is given, None otherwise")
+  .option("-y, --securityPolicy <policy>", `the security policy (${SUPPORTED_POLICIES.join(", ")})`)
   .option("-P <policy>", "the security policy (alias for -y)")
-  .option("--showNamespace", "show namespace index in the tree", false);
+  .option("--ecc", "connect with Elliptic Curve Cryptography: ECC_nistP256_AesGcm + SignAndEncrypt unless -P / -s say otherwise", false)
+  .option(
+    "--secure",
+    "pick the most secure policy that both the server and opcua-commander support (SignAndEncrypt, RSA first; with --ecc: ECC only)",
+    false
+  )
+  .option("-l, --endpoints", "list the endpoints of the server (security modes, RSA / ECC policies, certificates) and exit", false)
+  .option("--showNamespace", "show namespace index in the tree", false)
+  .addHelpText(
+    "after",
+    `
+Examples:
+  $ opcua-commander -e opc.tcp://localhost:4840 --endpoints        list what the server offers
+  $ opcua-commander -e opc.tcp://localhost:4840 --secure           best secure policy both sides support
+  $ opcua-commander -e opc.tcp://localhost:4840 --secure --ecc     best ECC policy both sides support
+  $ opcua-commander -e opc.tcp://localhost:4840 --ecc              ECC (NIST P-256) + AES-128-GCM
+  $ opcua-commander -e opc.tcp://localhost:4840 --ecc -P ECC_nistP256_ChaChaPoly
+  $ opcua-commander -e opc.tcp://localhost:4840 -P Aes256_Sha256_RsaPss -u user1 -p password1
+
+ECC security policies are experimental in node-opcua: do not rely on them where security matters.
+In the application, press [e] to open the endpoint viewer.`
+  );

@@ -7,10 +7,12 @@ license: MIT
 issues: https://github.com/node-opcua/opcua-commander/issues
 source-code: https://github.com/node-opcua/opcua-commander
 website: https://sterfive.com
-summary: Curse based OPCUA Client for the command line
+summary: Curse based OPCUA Client for the command line, with RSA and ECC security
 description: |
   opcua-commander is a OPCUA Client application that runs in the terminal.
   It's based on ncurse and NodeOPCUA.
+  It connects with the RSA and the ECC (Elliptic Curve Cryptography, NIST P-256)
+  security policies, and has an endpoint viewer to inspect what a server offers.
   author: Etienne Rossignon - Sterfive SAS
 
 grade: stable # must be 'stable' to release into candidate/stable channels

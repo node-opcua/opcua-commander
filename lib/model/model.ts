@@ -50,6 +50,9 @@ import { getStandardDataTypeFactory } from "node-opcua-factory";
 import { w } from "../utils/utils.js";
 import { extractBrowsePath } from "../utils/extract_browse_path.js";
 import { TreeItem } from "../widget/tree_item.js";
+import { buildEndpointReport, EndpointReport } from "./endpoints.js";
+import type { ClientCertificateInfo } from "../make_certificate.js";
+import { describePolicy, policyShortName, securityModeName } from "../security/security.js";
 
 const attributeKeys: string[] = [];
 for (let i = 1; i <= AttributeIds.AccessLevelEx - 1; i++) {
@@ -186,6 +189,10 @@ export class Model extends EventEmitter {
 
   public data: any;
   public showNamespace = false;
+  /** the certificates of this client (RSA, and ECC P-256 for the ECC policies) */
+  public clientCertificates: ClientCertificateInfo[] = [];
+  private securityMode: MessageSecurityMode = MessageSecurityMode.None;
+  private securityPolicy: SecurityPolicy = SecurityPolicy.None;
   public subtypeMode = false;
   public constructor() {
     super();
@@ -208,7 +215,9 @@ export class Model extends EventEmitter {
     applicationName: string,
     applicationUri: string
   ) {
-    this.endpointUrl = this.endpointUrl;
+    this.endpointUrl = endpoint;
+    this.securityMode = securityMode;
+    this.securityPolicy = securityPolicy;
 
     this.client = OPCUAClient.create({
       endpointMustExist: false,
@@ -294,17 +303,24 @@ export class Model extends EventEmitter {
 
   public async doConnect(endpointUrl: string, userIdentity: UserIdentityInfo) {
     this.userIdentity = userIdentity;
-    console.log("connecting to ....", endpointUrl);
+    console.log(
+      "connecting to ....",
+      endpointUrl,
+      "with",
+      securityModeName(this.securityMode),
+      policyShortName(this.securityPolicy),
+      this.isEcc() ? "(Elliptic Curve Cryptography)" : ""
+    );
     try {
       await this.client!.connect(endpointUrl);
     } catch (err: any) {
       console.log(" Cannot connect", err.toString());
-      if (this.client!.securityMode !== MessageSecurityMode.None && err.message.match(/has been disconnected by third party/)) {
+      if (this.client!.securityMode !== MessageSecurityMode.None) {
         console.log(
           "Because you are using a secure connection, you need to make sure that the certificate\n" +
           "of opcua-commander is trusted by the server you're trying to connect to.\n" +
           "Please see the documentation for instructions on how to import a certificate into the CA store of the server.\n" +
-          `The opcua-commander certificate is in the folder \n${cyan(this.client!.certificateFile!)}`
+          `The opcua-commander ${this.isEcc() ? "ECC (NIST P-256)" : "RSA"} certificate for ${policyShortName(this.securityPolicy)} is \n${cyan(this.getActiveClientCertificateFile())}`
         );
       }
       this.emit("connectionError", err);
@@ -333,6 +349,38 @@ export class Model extends EventEmitter {
     });
     console.log("connected to ....", endpointUrl);
     await this.create_subscription();
+  }
+
+  /** true when the SecureChannel uses one of the ECC security policies */
+  public isEcc(): boolean {
+    return describePolicy(this.securityPolicy).family === "ecc";
+  }
+
+  /** the client certificate the server sees for the current security policy */
+  public getActiveClientCertificateFile(): string {
+    const family = this.isEcc() ? "ecc" : "rsa";
+    const cert = this.clientCertificates.find((c) => c.family === family);
+    return cert?.certificateFile || this.client?.certificateFile || "";
+  }
+
+  public getConnectionInfo() {
+    return {
+      endpointUrl: this.endpointUrl,
+      securityMode: this.securityMode,
+      securityPolicy: this.securityPolicy as string,
+      isEcc: this.isEcc(),
+      connected: !!this.session,
+      clientCertificates: this.clientCertificates,
+    };
+  }
+
+  /** the endpoints of the server we are connected to (GetEndpoints on the current channel) */
+  public async getEndpointReport(): Promise<EndpointReport> {
+    if (!this.client) {
+      throw new Error("not connected");
+    }
+    const endpoints = await this.client.getEndpoints();
+    return buildEndpointReport(this.endpointUrl, endpoints);
   }
 
   public async disconnect(): Promise<void> {

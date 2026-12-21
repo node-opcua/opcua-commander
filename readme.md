@@ -6,6 +6,8 @@
 
 A premium, interactive, terminal-based visual OPC UA client explorer. Built on top of the powerful [node-opcua](https://github.com/node-opcua/node-opcua) stack and curses-based blessed UI.
 
+**Now with ECC connectivity**: opcua-commander opens OPC UA SecureChannels with **Elliptic Curve Cryptography** (`ECC_nistP256`, `ECC_nistP256_AesGcm`, `ECC_nistP256_ChaChaPoly`) as well as RSA, and ships an **Endpoint Viewer** that shows exactly how a server can be reached.
+
 No bulky heavy GUI dependencies required. It is fast, lightweight, and perfect for remote diagnostics, embedded gateways, or developer console workflows.
 
 ---
@@ -15,6 +17,61 @@ No bulky heavy GUI dependencies required. It is fast, lightweight, and perfect f
 ---
 
 ## 🌟 Key Features
+
+### 🔐 ECC (Elliptic Curve Cryptography) Connectivity (New!)
+opcua-commander is an **ECC-capable OPC UA client**. Next to the classic RSA security policies, it connects with the elliptic-curve policies of OPC 10000-7:
+
+| Security policy | Curve | Key exchange | Message protection |
+| --- | --- | --- | --- |
+| `ECC_nistP256` | NIST P-256 | ECDH (ephemeral) + HKDF, ECDSA-SHA256 | AES-128-CBC + HMAC-SHA256 |
+| `ECC_nistP256_AesGcm` *(default of `--ecc`)* | NIST P-256 | ECDH (ephemeral) + HKDF, ECDSA-SHA256 | AES-128-GCM (AEAD) |
+| `ECC_nistP256_ChaChaPoly` | NIST P-256 | ECDH (ephemeral) + HKDF, ECDSA-SHA256 | ChaCha20-Poly1305 (AEAD) |
+
+```bash
+# ECC with the defaults: ECC_nistP256_AesGcm + SignAndEncrypt
+opcua-commander -e opc.tcp://localhost:4840 --ecc
+
+# pick another ECC policy
+opcua-commander -e opc.tcp://localhost:4840 --ecc -P ECC_nistP256_ChaChaPoly
+```
+
+* **Two client certificates, one PKI**: on first start opcua-commander makes an RSA certificate *and* an ECC (NIST P-256) certificate, in the same PKI folder with a shared trust list. The RSA one is used for RSA policies, the ECC one for ECC policies, automatically.
+* **Know which certificate to trust**: the server must trust the certificate of the policy family you use. opcua-commander prints its path at start-up and in `--endpoints`:
+  * RSA: `<config>/pki/own/certs/opcua_commander_certificate.pem`
+  * ECC: `<config>/pki/own/ecc-nistP256/certs/certificate.pem`
+* **Clear security badge**: the Info panel shows how the session is protected at all times (`ECC SignAndEncrypt · ECC_nistP256_AesGcm`, `RSA …`, or `UNSECURED`).
+* **Pre-flight check**: before a secure connection, opcua-commander checks that the server really offers the requested mode and policy. If not, it lists what the server *does* offer, so you're not left with an obscure connection error.
+
+> ⚠️ The ECC security policies are **experimental** in node-opcua. Use them to test and interoperate, not yet where security really matters.
+
+### 🛡️ `--secure`: The Best Policy Both Sides Support (New!)
+Don't know which policy a server speaks? Let opcua-commander work it out:
+
+```bash
+opcua-commander -e opc.tcp://localhost:4840 --secure          # best secure policy, RSA first
+opcua-commander -e opc.tcp://localhost:4840 --secure --ecc    # best ECC policy
+```
+
+`--secure` reads the server's endpoints and picks one, in this order of preference:
+1. a secured endpoint whose policy opcua-commander supports (never `None`);
+2. `SignAndEncrypt` over `Sign`, and a current policy over a deprecated one (`Basic128Rsa15`, `Basic256`);
+3. **RSA over ECC**, for the widest compatibility: ECC is used only when the server offers nothing else, or with `--ecc`;
+4. the highest `SecurityLevel` advertised by the server.
+
+It prints the endpoint it picked and why.
+
+### 🔭 Endpoint Viewer (New!)
+Press **`e`** in the application to open the Endpoint Viewer, or run `opcua-commander --endpoints` to print the same information in your terminal and exit.
+
+* Every endpoint of the server, with **RSA / ECC / NONE** badges, security mode and a relative **security level** bar, the current connection marked `▶`.
+* A summary of what the server offers: `✔ RSA  ✔ ECC (ECC_nistP256, ECC_nistP256_AesGcm, …)`, unsecured endpoints flagged, and the best endpoint.
+* For each endpoint: the curve, signature, key exchange and cipher of its policy, its user identity tokens (and the policy that protects them), and the **server certificate**: subject, key (`RSA 2048 bits`, `EC prime256v1 / NIST P-256`), validity with expiry warnings, issuer, application URI, DNS names, chain length and SHA-1 thumbprint.
+* The exact `opcua-commander` command line that connects to each endpoint (press `Enter` to copy it into the log).
+* Press `c` to show this client's own RSA and ECC certificates.
+
+```bash
+opcua-commander -e opc.tcp://localhost:4840 --endpoints
+```
 
 ### 🌲 Interactive Address Space Explorer Tree
 * **Visual Node Tree**: Fluid, keyboard-driven navigation through the entire OPC UA hierarchical Address Space (Objects, Variables, Types, and Views).
@@ -58,8 +115,10 @@ No more manually clicking and expanding deeply nested folders! Simply press `/` 
 * Execute server-side methods directly from the curses-based command UI. Allows inputting parameters and seeing returned values.
 
 ### 🔐 Secure Connections & Security Profiles
-* Full support for anonymous connections as well as Username/Password authentication.
-* Configurable with various Message Security Modes (`None`, `Sign`, `SignAndEncrypt`) and Security Policies (`Basic128Rsa15`, `Basic256`, `Basic256Sha256`, `Aes128_Sha256_RsaOaep`, etc.).
+* Full support for anonymous connections, Username/Password and X509 user certificate authentication.
+* Message Security Modes `None`, `Sign`, `SignAndEncrypt`.
+* RSA Security Policies `Basic256Sha256`, `Aes128_Sha256_RsaOaep`, `Aes256_Sha256_RsaPss` (and the deprecated `Basic128Rsa15`, `Basic256`), and the **ECC** Security Policies `ECC_nistP256`, `ECC_nistP256_AesGcm`, `ECC_nistP256_ChaChaPoly`.
+* Names are case-insensitive. Giving a policy without a mode means `SignAndEncrypt`. Unknown or contradictory options are reported instead of silently falling back to an insecure connection.
 
 ### 🖥️ Built-in Logger Console
 * Live transaction, message size, subscription events, renewal logs, and error diagnostic reporting inside a separate, clearable log panel.
@@ -103,9 +162,40 @@ npm run build
 node bin/opcua-commander -e opc.tcp://localhost:26543
 ```
 
+### 🔧 Security Command-Line Options
+| Option | Meaning |
+| --- | --- |
+| `-s, --securityMode <mode>` | `None`, `Sign` or `SignAndEncrypt` |
+| `-P, -y, --securityPolicy <policy>` | an RSA or ECC policy, e.g. `Aes256_Sha256_RsaPss`, `ECC_nistP256_AesGcm` |
+| `--ecc` | connect with ECC: `ECC_nistP256_AesGcm` + `SignAndEncrypt`, unless `-P` / `-s` say otherwise |
+| `--secure` | the most secure policy both sides support (RSA first; with `--ecc`, ECC only) |
+| `-l, --endpoints` | print the server's endpoints, certificates and connect commands, then exit |
+
+### 🧪 Try ECC Locally
+The bundled test server offers RSA **and** ECC endpoints:
+```bash
+npm run test-server                                   # opc.tcp://localhost:4334
+node bin/opcua-commander -e opc.tcp://localhost:4334 --endpoints
+node bin/opcua-commander -e opc.tcp://localhost:4334 --ecc
+```
+On the first ECC connection the server rejects the unknown client certificate: move it from `test-bed/pki/rejected/` to `test-bed/pki/trusted/certs/` and connect again.
+
 ---
 
 ## 🎹 Interactive Keyboard Shortcuts
+
+### Global
+* **`e`**: Open / close the Endpoint Viewer.
+* **`?` or `F1`**: Help.
+* **`Tab` / `Shift-Tab`**: Cycle focus between panels.
+
+### Endpoint Viewer
+* **`Arrow Up / Down`**: Select an endpoint.
+* **`Tab`**: Switch between the endpoint list and the details.
+* **`Enter`**: Write the command line for the selected endpoint into the log.
+* **`c`**: Show / hide this client's RSA and ECC certificates.
+* **`R`**: Refresh.
+* **`Escape`, `q` or `e`**: Close.
 
 ### Address Space Explorer Tree
 * **`Arrow Up / Down`**: Navigate through tree items.
