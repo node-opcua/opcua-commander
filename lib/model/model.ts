@@ -4,6 +4,17 @@ import fs from "fs";
 import { exploreCertificate, certificateMatchesPrivateKey, readPrivateKey, readCertificate } from "node-opcua-crypto";
 
 import chalk from "chalk";
+import {
+  NamespaceInfo,
+  readAllLimits,
+  readNamespaces,
+  readServerSnapshot,
+  readSessionsDiagnostics,
+  ServerSnapshot,
+  ServerVariable,
+  SessionsDiagnostics,
+  watchServerVariables,
+} from "./server_info.js";
 const {
   bgBlueBright,
   yellow,
@@ -16,6 +27,7 @@ import {
   AttributeIds,
   browseAll,
   BrowseDirection,
+  ClientAlarm,
   ClientAlarmList,
   ClientMonitoredItem,
   ClientSession,
@@ -28,6 +40,7 @@ import {
   MessageSecurityMode,
   MonitoringMode,
   NodeClass,
+  LocalizedText,
   NodeId,
   OPCUAClient,
   ReadValueIdOptions,
@@ -48,9 +61,14 @@ import { StatusCodes } from "node-opcua-status-code";
 import { findBasicDataType } from "node-opcua-pseudo-session";
 import { getStandardDataTypeFactory } from "node-opcua-factory";
 
-import { w } from "../utils/utils.js";
 import { extractBrowsePath } from "../utils/extract_browse_path.js";
 import { TreeItem } from "../widget/tree_item.js";
+import { EngineeringInfo, formatRangeCell, formatScalar, formatValueCell, withUnit } from "./value_format.js";
+
+const HAS_PROPERTY = resolveNodeId("HasProperty");
+
+/** the width of the Value column of the Monitored Items list */
+const MONITORED_VALUE_WIDTH = 40;
 import { buildEndpointReport, discoverEndpoints, EndpointReport } from "./endpoints.js";
 import { ConnectionFailure, ConnectionStage, diagnoseConnectionError } from "./connection_diagnosis.js";
 import type { ClientCertificateInfo } from "../make_certificate.js";
@@ -104,7 +122,42 @@ export interface MethodCallOutcome {
   durationMs: number;
 }
 
-export type ConnectResult = { ok: true } | { ok: false; failure: ConnectionFailure };
+/** "BadIdentityTokenRejected (0x80210000)…" → the status name and its description when known */
+export function activationFailureReason(err: Error): string {
+  const message = err.message ?? String(err);
+  const name = message.match(/Bad[A-Za-z]+/)?.[0];
+  if (!name) return message.trim();
+  const description = (StatusCodes as unknown as Record<string, StatusCode | undefined>)[name]?.description;
+  return description ? `${name}: ${description}` : name;
+}
+
+export interface ClientStatistics {
+  sessionId?: string;
+  sessionTimeoutMs?: number;
+  user: string;
+  subscriptions: number;
+  monitoredItems: number;
+  transactionCount: number;
+  sentBytes: number;
+  receivedBytes: number;
+  tokenRenewalCount: number;
+  reconnectionCount: number;
+}
+
+/** what can be done to an alarm from the Alarms panel */
+export type AlarmAction = "acknowledge" | "confirm" | "comment";
+
+/** the health of the connection, for the status dot */
+export type ConnectionStateKind = "connecting" | "connected" | "no-keepalive" | "reconnecting" | "disconnected";
+export interface ConnectionState {
+  kind: ConnectionStateKind;
+  /** reconnection attempts since the connection was lost */
+  attempts: number;
+  /** when this state started */
+  since: Date;
+}
+
+export type ConnectResult = { ok: true; restoredMonitoredItems?: number } | { ok: false; failure: ConnectionFailure };
 
 export interface ReconnectOptions {
   securityMode?: MessageSecurityMode;
@@ -118,6 +171,19 @@ export function describeUserIdentity(userIdentity: UserIdentityInfo | undefined)
   if (userIdentity.type === UserTokenType.UserName) return `UserName ${(userIdentity as { userName?: string }).userName ?? ""}`.trim();
   if (userIdentity.type === UserTokenType.Certificate) return "X509 certificate";
   return "user token";
+}
+
+/** the EURange and EngineeringUnits properties of a variable, as text and as numbers */
+interface EUProperties extends EngineeringInfo {
+  euRange?: string;
+  engineeringUnits?: string;
+}
+
+/** a variable found under an object, for "monitor all its variables" */
+export interface ChildVariable {
+  nodeId: NodeId;
+  /** the browse path below the object: "Pump1.Speed" */
+  displayName: string;
 }
 
 export interface NodeChild {
@@ -139,36 +205,54 @@ export function makeUserIdentity(argv: any): UserIdentityInfo {
       password: argv.password,
     };
   } else if (argv.userCertificate && argv.userCertificatePrivateKey) {
-    if (!fs.existsSync(argv.userCertificate)) {
-      throw new Error("Cannot find user certificate file: " + argv.userCertificate);
-    }
-    if (!fs.existsSync(argv.userCertificatePrivateKey)) {
-      throw new Error("Cannot find user certificate private key file: " + argv.userCertificatePrivateKey);
-    }
-    const certificateData = readCertificate(argv.userCertificate);
-    const privateKeyPEM = fs.readFileSync(argv.userCertificatePrivateKey, "utf-8");
-    const privateKey = readPrivateKey(argv.userCertificatePrivateKey);
-
-    // verify certificate and private key
-    if (!certificateMatchesPrivateKey(certificateData, privateKey)) {
-      throw new Error("User certificate and private key do not match!");
-    }
-
-    const certInfo = exploreCertificate(certificateData);
-    const formatX500Name = (name: any) => Object.entries(name).map(([k, v]) => `${k}=${v}`).join(", ");
+    const { identity, subject, issuer, validity } = loadCertificateIdentity(argv.userCertificate, argv.userCertificatePrivateKey);
     console.log(cyan("Using User Certificate:"));
-    console.log(cyan("  subject:  "), green(formatX500Name(certInfo.tbsCertificate.subject)));
-    console.log(cyan("  issuer:   "), green(formatX500Name(certInfo.tbsCertificate.issuer)));
-    console.log(cyan("  validity: "), green(certInfo.tbsCertificate.validity.notBefore.toISOString() + " - " + certInfo.tbsCertificate.validity.notAfter.toISOString()));
-
-    userIdentity = {
-      type: UserTokenType.Certificate,
-      certificateData,
-      privateKey: privateKeyPEM,
-    };
+    console.log(cyan("  subject:  "), green(subject));
+    console.log(cyan("  issuer:   "), green(issuer));
+    console.log(cyan("  validity: "), green(validity));
+    userIdentity = identity;
   }
   return userIdentity;
 }
+
+/**
+ * Read an X509 user certificate and its private key (PEM or DER) for an
+ * X509IdentityToken. Throws a readable error when a file is missing or when
+ * the key does not belong to the certificate.
+ */
+export function loadCertificateIdentity(
+  certificateFile: string,
+  privateKeyFile: string
+): { identity: UserIdentityInfo; subject: string; issuer: string; validity: string } {
+  if (!fs.existsSync(certificateFile)) {
+    throw new Error("Cannot find user certificate file: " + certificateFile);
+  }
+  if (!fs.existsSync(privateKeyFile)) {
+    throw new Error("Cannot find user certificate private key file: " + privateKeyFile);
+  }
+  const certificateData = readCertificate(certificateFile);
+  const privateKeyPEM = fs.readFileSync(privateKeyFile, "utf-8");
+  const privateKey = readPrivateKey(privateKeyFile);
+  if (!certificateMatchesPrivateKey(certificateData, privateKey)) {
+    throw new Error("User certificate and private key do not match!");
+  }
+  const certInfo = exploreCertificate(certificateData);
+  // the parsed name also carries its raw entries: keep the named, readable parts only
+  const formatX500Name = (name: any) =>
+    Object.entries(name)
+      .filter(([, v]) => typeof v === "string" || typeof v === "number")
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ");
+  return {
+    identity: { type: UserTokenType.Certificate, certificateData, privateKey: privateKeyPEM },
+    subject: formatX500Name(certInfo.tbsCertificate.subject),
+    issuer: formatX500Name(certInfo.tbsCertificate.issuer),
+    validity: certInfo.tbsCertificate.validity.notBefore.toISOString() + " - " + certInfo.tbsCertificate.validity.notAfter.toISOString(),
+  };
+}
+
+/** the outcome of a user switch: on refusal the session keeps the previous user */
+export type SwitchUserResult = { ok: true } | { ok: false; reason: string };
 
 export interface Model {
   on(eventName: "connectionError", eventHandler: (err: Error) => void): this;
@@ -176,6 +260,8 @@ export interface Model {
   on(eventName: "monitoredItemListUpdated", eventHandler: (monitoredItemsListData: any) => void): this;
   on(eventName: "monitoredItemChanged", eventHandler: (monitoredItemsListData: any, node: any, dataValue: DataValue) => void): this;
   on(eventName: "nodeChanged", eventHandler: (nodeId: NodeId) => void): this;
+  on(eventName: "connectionStateChanged", eventHandler: (state: ConnectionState) => void): this;
+  on(eventName: "userChanged", eventHandler: (identity: string) => void): this;
 }
 
 const hasComponentNodeId = resolveNodeId("HasComponent").toString();
@@ -231,11 +317,17 @@ export class Model extends EventEmitter {
   public verbose: boolean = false;
   private endpointUrl: string = "";
   private monitoredItemsListData: any[] = [];
+  /** the monitored nodes, by NodeId string: they survive a reconnection (switching endpoint) */
+  private monitoredNodes = new Map<string, any>();
+  /** the health of the connection: connected, reconnecting (with attempts), … */
+  public connectionState: ConnectionState = { kind: "disconnected", attempts: 0, since: new Date() };
+  /** monitored nodes to create again once a reconnection succeeds */
+  private nodesToRestore: any[] = [];
   private clientAlarms: ClientAlarmList = new ClientAlarmList();
   private enumDefinitionCache: Map<string, Map<number, string> | null> = new Map();
   private typeNameCache: Map<string, string> = new Map();
   private multiStateCache: Map<string, string[]> = new Map();
-  private euPropertiesCache: Map<string, { euRange?: string; engineeringUnits?: string }> = new Map();
+  private euPropertiesCache: Map<string, EUProperties> = new Map();
 
   public data: any;
   public showNamespace = false;
@@ -317,19 +409,40 @@ export class Model extends EventEmitter {
       data.receivedChunks++;
     });
 
-    (this.client as any).on("backoff", function (number: any, delay: any) {
+    // events of a client replaced by reconnect() must not change the status of the new one
+    const client = this.client;
+    const current = () => client === this.client;
+
+    (this.client as any).on("backoff", (number: any, delay: any) => {
       data.backoffCount += 1;
       console.log(yellow(`backoff  attempt #${number} retrying in ${delay / 1000.0} seconds`));
+      if (current() && this.connectionState.kind === "reconnecting") {
+        this.setConnectionState("reconnecting", this.connectionState.attempts + 1);
+      }
+    });
+
+    (this.client as any).on("connection_lost", () => {
+      if (current()) this.setConnectionState("reconnecting", 0);
     });
 
     (this.client as any).on("start_reconnection", () => {
       console.log(red(" !!!!!!!!!!!!!!!!!!!!!!!!  Starting reconnection !!!!!!!!!!!!!!!!!!! " + this.endpointUrl));
       this.clearCache();
+      if (current() && this.connectionState.kind !== "reconnecting") this.setConnectionState("reconnecting", 0);
+    });
+
+    (this.client as any).on("reconnection_attempt_has_failed", () => {
+      if (current()) this.setConnectionState("reconnecting", this.connectionState.attempts + 1);
     });
 
     (this.client as any).on("connection_reestablished", () => {
       console.log(red(" !!!!!!!!!!!!!!!!!!!!!!!!  CONNECTION RE-ESTABLISHED !!!!!!!!!!!!!!!!!!! " + this.endpointUrl));
       data.reconnectionCount++;
+      if (current()) this.setConnectionState(this.session ? "connected" : "connecting");
+    });
+
+    (this.client as any).on("after_reconnection", () => {
+      if (current() && this.session) this.setConnectionState("connected");
     });
 
     // monitoring des lifetimes
@@ -369,6 +482,7 @@ export class Model extends EventEmitter {
   public async doConnect(endpointUrl: string, userIdentity: UserIdentityInfo): Promise<ConnectResult> {
     this.userIdentity = userIdentity;
     this.lastFailure = undefined;
+    this.setConnectionState("connecting");
     console.log(
       "connecting to ....",
       endpointUrl,
@@ -390,6 +504,7 @@ export class Model extends EventEmitter {
         identity: describeUserIdentity(userIdentity),
       });
       this.lastFailure = failure;
+      this.setConnectionState("disconnected");
       console.log(red(` Cannot ${stage === "channel" ? "connect" : "create a session"}: ${failure.title}`));
       console.log(gray("  " + failure.rawMessage));
       this.emit("connectionError", err, failure);
@@ -409,16 +524,21 @@ export class Model extends EventEmitter {
       await this.client!.disconnect().catch(() => undefined);
       return result;
     }
-    this.session.on("session_closed", () => {
+    const session = this.session;
+    session.on("session_closed", () => {
       console.log(" Warning => Session closed");
       this.clearCache();
+      if (session === this.session && this.connectionState.kind !== "reconnecting") this.setConnectionState("disconnected");
     });
-    this.session.on("keepalive", () => {
-      console.log("session keepalive");
+    session.on("keepalive", () => {
+      if (this.verbose) console.log("session keepalive");
+      if (session === this.session && this.connectionState.kind === "no-keepalive") this.setConnectionState("connected");
     });
-    this.session.on("keepalive_failure", () => {
+    session.on("keepalive_failure", () => {
       console.log("session keepalive failure");
+      if (session === this.session && this.connectionState.kind === "connected") this.setConnectionState("no-keepalive");
     });
+    this.setConnectionState("connected");
     console.log("connected to ....", endpointUrl);
     await this.create_subscription();
     this.emit("connected");
@@ -433,6 +553,15 @@ export class Model extends EventEmitter {
     if (!this.clientParameters) {
       throw new Error("reconnect called before initialize");
     }
+    // the monitored items die with the session: remember them, to create them again on the new one
+    for (const node of this.monitoredNodes.values()) {
+      node.monitoredItem = null;
+      if (!this.nodesToRestore.includes(node)) this.nodesToRestore.push(node);
+    }
+    this.monitoredNodes.clear();
+    this.monitoredItemsListData = [];
+    this.emit("monitoredItemListUpdated", this.monitoredItemsListData);
+
     await this.disconnect().catch(() => undefined);
     this.clearCache();
     const { certificateFile, clientCertificateManager, applicationName, applicationUri } = this.clientParameters;
@@ -445,7 +574,111 @@ export class Model extends EventEmitter {
       applicationName,
       applicationUri
     );
-    return this.doConnect(this.endpointUrl, options.userIdentity ?? this.userIdentity ?? { type: UserTokenType.Anonymous });
+    const result = await this.doConnect(this.endpointUrl, options.userIdentity ?? this.userIdentity ?? { type: UserTokenType.Anonymous });
+    if (!result.ok) {
+      return result;
+    }
+    const nodes = this.nodesToRestore;
+    this.nodesToRestore = [];
+    for (const node of nodes) {
+      await this.monitor_item({ node } as TreeItem);
+    }
+    return { ok: true, restoredMonitoredItems: nodes.length };
+  }
+
+  /**
+   * The variables of an object, for "monitor all": its own variables (components,
+   * not properties), and with `deep` the variables of its sub-objects too, named
+   * by their path below the object ("Pump1.Speed"). At most `limit` variables.
+   */
+  public async findChildVariables(
+    nodeId: NodeId,
+    { deep = false, limit = 300, maxDepth = 6 }: { deep?: boolean; limit?: number; maxDepth?: number } = {}
+  ): Promise<{ variables: ChildVariable[]; truncated: boolean }> {
+    if (!this.session) return { variables: [], truncated: false };
+    const variables: ChildVariable[] = [];
+    const seen = new Set<string>([nodeId.toString()]);
+    let level: { nodeId: NodeId; path: string }[] = [{ nodeId, path: "" }];
+    for (let depth = 0; depth < (deep ? maxDepth : 1) && level.length; depth++) {
+      const results = await browseAll(
+        this.session,
+        level.map((n) => ({
+          nodeId: n.nodeId,
+          referenceTypeId: "HierarchicalReferences",
+          includeSubtypes: true,
+          browseDirection: BrowseDirection.Forward,
+          nodeClassMask: NodeClass.Object | NodeClass.Variable,
+          resultMask: 63,
+        }))
+      );
+      const next: { nodeId: NodeId; path: string }[] = [];
+      results.forEach((result, i) => {
+        for (const ref of result.references ?? []) {
+          // properties (EURange, EngineeringUnits, …) describe a variable: they are not monitored
+          if (sameNodeId(ref.referenceTypeId, HAS_PROPERTY)) continue;
+          const key = ref.nodeId.toString();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const name = ref.displayName?.text || ref.browseName.name || key;
+          const path = level[i].path ? `${level[i].path}.${name}` : name;
+          if (ref.nodeClass === NodeClass.Variable) {
+            if (variables.length >= limit) return;
+            variables.push({ nodeId: ref.nodeId as NodeId, displayName: path });
+          }
+          // structured variables have component variables too
+          next.push({ nodeId: ref.nodeId as NodeId, path });
+        }
+      });
+      if (variables.length >= limit) return { variables, truncated: true };
+      level = next;
+    }
+    return { variables, truncated: false };
+  }
+
+  /** monitor several variables, a few at a time; returns how many were added */
+  public async monitorVariables(variables: ChildVariable[], concurrency = 8): Promise<number> {
+    const before = this.monitoredNodes.size;
+    const queue = variables.filter((v) => !this.monitoredNodes.has(v.nodeId.toString()));
+    const worker = async () => {
+      for (let v = queue.shift(); v; v = queue.shift()) {
+        await this.monitor_item({ node: { nodeId: v.nodeId, displayName: v.displayName } } as TreeItem).catch(() => undefined);
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, worker));
+    return this.monitoredNodes.size - before;
+  }
+
+  private setConnectionState(kind: ConnectionStateKind, attempts = 0): void {
+    const previous = this.connectionState;
+    if (previous.kind === kind && previous.attempts === attempts) return;
+    this.connectionState = { kind, attempts, since: previous.kind === kind ? previous.since : new Date() };
+    this.emit("connectionStateChanged", this.connectionState);
+  }
+
+  /** true when the node is in the Monitored Items list */
+  public isMonitored(nodeId: NodeId | string): boolean {
+    return this.monitoredNodes.has(nodeId.toString());
+  }
+
+  /** the number of monitored items, including the ones waiting for a reconnection */
+  public get monitoredItemCount(): number {
+    return this.monitoredNodes.size + this.nodesToRestore.length;
+  }
+
+  /** the monitored node of the n-th row of the Monitored Items list, with its last DataValue */
+  public monitoredNodeAt(index: number): any | undefined {
+    const key = this.monitoredNodeIdAt(index);
+    return key ? this.monitoredNodes.get(key) : undefined;
+  }
+
+  /** the rows of the Monitored Items list: name, NodeId, value, range */
+  public monitoredRows(): string[][] {
+    return this.monitoredItemsListData;
+  }
+
+  /** the NodeId of the n-th row of the Monitored Items list */
+  public monitoredNodeIdAt(index: number): string | undefined {
+    return this.monitoredItemsListData[index]?.[1];
   }
 
   /** true when the SecureChannel uses one of the ECC security policies */
@@ -491,6 +724,7 @@ export class Model extends EventEmitter {
   }
 
   public async disconnect(): Promise<void> {
+    this.setConnectionState("disconnected");
     if (this.session) {
       const session = this.session;
       this.session = undefined;
@@ -621,6 +855,9 @@ export class Model extends EventEmitter {
   public async monitor_item(treeItem: TreeItem) {
     if (!this.subscription || !this.session) return;
     const node = treeItem.node;
+    const key = node.nodeId.toString();
+    if (this.monitoredNodes.has(key)) return;
+    this.monitoredNodes.set(key, node);
 
     // Fetch DataType if not already present on the node
     if (!node.dataTypeNodeId) {
@@ -635,6 +872,11 @@ export class Model extends EventEmitter {
       } catch (err) {
         // ignore
       }
+    }
+
+    // a unit and a range make the value easier to read: "23.5 °C" and a gauge
+    if (!node.eu) {
+      node.eu = await this.getEngineeringInfo(node.nodeId).catch(() => ({}));
     }
 
     this.subscription.monitor(
@@ -652,13 +894,14 @@ export class Model extends EventEmitter {
       MonitoringMode.Reporting,
       (err: Error | null, monitoredItem?: ClientMonitoredItem) => {
         if (err || !monitoredItem) {
+          this.monitoredNodes.delete(key);
           console.log("cannot create monitored item", err ? err.message : "unknown error");
           return;
         }
 
         node.monitoredItem = monitoredItem;
 
-        const monitoredItemData = [node.displayName, node.nodeId.toString(), "Q"];
+        const monitoredItemData = [node.displayName, node.nodeId.toString(), "…", formatRangeCell(null, node.eu)];
 
         this.monitoredItemsListData.push(monitoredItemData);
 
@@ -666,21 +909,24 @@ export class Model extends EventEmitter {
         //   xxx                monitoredItemsList.setRows(monitoredItemsListData);
 
         monitoredItem.on("changed", async (dataValue: DataValue) => {
-          console.log(" value ", node.browseName, node.nodeId.toString(), " changed to ", green(dataValue.value.toString()));
-          
+          node.lastDataValue = dataValue;
+          // binary and long values are summarised: raw bytes would garble the terminal
+          console.log(" value ", node.displayName ?? node.browseName, node.nodeId.toString(), " changed to ", green(formatValueCell(dataValue.value, 100)));
+
           let enumStr: string | null = null;
           if (node.dataTypeNodeId && dataValue.value && typeof dataValue.value.value === "number") {
              enumStr = await this.getEnumerationMaybe(node.dataTypeNodeId, dataValue.value.value);
           }
 
-          if (enumStr) {
-             node.valueAsString = w(enumStr, 16, " ");
-          } else if (dataValue.value && dataValue.value.value !== null && dataValue.value.value.toFixed && typeof dataValue.value.value === "number") {
-            node.valueAsString = w(dataValue.value.value.toFixed(3), 16, " ");
+          if (!dataValue.statusCode.isGood() && !dataValue.statusCode.isGoodish()) {
+            node.valueAsString = dataValue.statusCode.name;
+          } else if (enumStr) {
+            node.valueAsString = enumStr;
           } else {
-            node.valueAsString = w(dataValue.value ? dataValue.value.value.toString() : "null", 16, " ");
+            node.valueAsString = withUnit(formatValueCell(dataValue.value, MONITORED_VALUE_WIDTH), node.eu);
           }
           monitoredItemData[2] = node.valueAsString;
+          monitoredItemData[3] = formatRangeCell(dataValue.value, node.eu);
 
           this.emit("monitoredItemChanged", this.monitoredItemsListData, node, dataValue);
         });
@@ -689,23 +935,25 @@ export class Model extends EventEmitter {
   }
 
   public unmonitor_item(treeItem: TreeItem) {
-    const node = treeItem.node;
+    return this.unmonitorNodeId(treeItem.node.nodeId.toString());
+  }
 
-    // terminate subscription
-    node.monitoredItem.terminate(() => {
-      let index = -1;
-      this.monitoredItemsListData.forEach((entry, i) => {
-        if (entry[1] == node.nodeId.toString()) {
-          index = i;
-        }
-      });
-      if (index > -1) {
-        this.monitoredItemsListData.splice(index, 1);
-      }
-
-      node.monitoredItem = null;
-      this.emit("monitoredItemListUpdated", this.monitoredItemsListData);
-    });
+  /** stop monitoring a node, by its NodeId string; false when it was not monitored */
+  public unmonitorNodeId(key: string): boolean {
+    const node = this.monitoredNodes.get(key);
+    if (!node) {
+      return false;
+    }
+    this.monitoredNodes.delete(key);
+    const index = this.monitoredItemsListData.findIndex((entry) => entry[1] === key);
+    if (index > -1) {
+      this.monitoredItemsListData.splice(index, 1);
+    }
+    const monitoredItem: ClientMonitoredItem | undefined = node.monitoredItem;
+    node.monitoredItem = null;
+    this.emit("monitoredItemListUpdated", this.monitoredItemsListData);
+    monitoredItem?.terminate().catch(() => undefined);
+    return true;
   }
 
   public async installAlarmMonitoring() {
@@ -717,6 +965,123 @@ export class Model extends EventEmitter {
       this.clientAlarms.purgeUnusedAlarms();
       this.emit("alarmChanged", this.clientAlarms);
     });
+  }
+
+  /** the user the session runs as: "Anonymous", "UserName operator", "X509 certificate" */
+  public get currentUser(): string {
+    return describeUserIdentity(this.userIdentity);
+  }
+
+  /** the user token types the endpoint of the session accepts (Anonymous, UserName, Certificate, IssuedToken) */
+  public acceptedUserTokenTypes(): UserTokenType[] {
+    const endpoint = (this.session as any)?.endpoint ?? (this.client as any)?.endpoint;
+    const tokens: { tokenType: UserTokenType }[] = endpoint?.userIdentityTokens ?? [];
+    return [...new Set(tokens.map((t) => t.tokenType))];
+  }
+
+  /**
+   * Re-activate the session as another user (OPC UA ActivateSession), without
+   * a new connection: subscriptions and monitored items stay. When the server
+   * refuses the new identity, the session keeps the previous one and the
+   * reason (BadIdentityTokenRejected, BadUserAccessDenied, …) is returned.
+   */
+  public async switchUser(identity: UserIdentityInfo): Promise<SwitchUserResult> {
+    const session = this.session as any;
+    if (!session || !this.client) {
+      return { ok: false, reason: "not connected" };
+    }
+    const previous = session.userIdentityInfo;
+    try {
+      const client = session._client ?? this.client;
+      if (typeof client._activateSession === "function") {
+        // the activation changeUser() wraps: it keeps the server's reason, which changeUser turns into BadUserAccessDenied
+        await new Promise<void>((resolve, reject) => client._activateSession(session, identity, (err: Error | null) => (err ? reject(err) : resolve())));
+      } else {
+        const status: StatusCode = await session.changeUser(identity);
+        if (!status.isGood()) throw new Error(status.name);
+      }
+    } catch (err) {
+      session.userIdentityInfo = previous;
+      return { ok: false, reason: activationFailureReason(err as Error) };
+    }
+    session.userIdentityInfo = identity;
+    // a reconnection after this re-activates the session as the new user too
+    this.userIdentity = identity;
+    console.log(chalk.green("✔ now running as " + this.currentUser));
+    this.emit("userChanged", this.currentUser);
+    return { ok: true };
+  }
+
+  /** the namespace table, with each namespace's version and publication date when the server publishes them */
+  public async readNamespaces(): Promise<NamespaceInfo[]> {
+    if (!this.session) return [];
+    return await readNamespaces(this.session);
+  }
+
+  /** status, capabilities, limits and diagnostics of the server, in one Read */
+  public async readServerSnapshot(): Promise<ServerSnapshot | undefined> {
+    if (!this.session) return undefined;
+    return await readServerSnapshot(this.session);
+  }
+
+  /** who is connected: the sessions, their security and their subscriptions, as the server reports them */
+  public async readSessionsDiagnostics(): Promise<SessionsDiagnostics | undefined> {
+    if (!this.session) return undefined;
+    return await readSessionsDiagnostics(this.session);
+  }
+
+  /** every capability and operation limit of the server */
+  public async readAllLimits(): Promise<{ name: string; value: number; nodeId: NodeId }[]> {
+    if (!this.session) return [];
+    return await readAllLimits(this.session);
+  }
+
+  /** follow the server status and diagnostics while the server panel is open; resolves with a stop function */
+  public async watchServer(onChange: (name: ServerVariable, value: any) => void): Promise<() => Promise<void>> {
+    if (!this.subscription) return async () => undefined;
+    return await watchServerVariables(this.subscription, onChange);
+  }
+
+  /** what this client did on the connection, for the server panel */
+  public clientStatistics(): ClientStatistics {
+    const session = this.session as any;
+    return {
+      sessionId: session?.sessionId?.toString(),
+      sessionTimeoutMs: session?.timeout,
+      user: this.currentUser,
+      subscriptions: this.subscription ? 1 : 0,
+      monitoredItems: this.monitoredItemCount,
+      transactionCount: this.data?.transactionCount ?? 0,
+      sentBytes: this.data?.sentBytes ?? 0,
+      receivedBytes: this.data?.receivedBytes ?? 0,
+      tokenRenewalCount: this.data?.tokenRenewalCount ?? 0,
+      reconnectionCount: this.data?.reconnectionCount ?? 0,
+    };
+  }
+
+  /** the alarms and conditions received so far (one per condition) */
+  public alarms(): ClientAlarm[] {
+    return this.clientAlarms.alarms();
+  }
+
+  /**
+   * Acknowledge, confirm or comment an alarm (OPC UA Part 9 Acknowledge, Confirm
+   * and AddComment methods), with an optional comment. Resolves with the status
+   * code of the method call: Good, or why the server refused it
+   * (BadConditionBranchAlreadyAcked, BadConditionBranchAlreadyConfirmed, BadUserAccessDenied, …).
+   */
+  public async alarmAction(alarm: ClientAlarm, action: AlarmAction, comment: string): Promise<StatusCode> {
+    if (!this.session) {
+      return StatusCodes.BadSessionIdInvalid;
+    }
+    switch (action) {
+      case "acknowledge":
+        return await alarm.acknowledge(this.session, comment);
+      case "confirm":
+        return await alarm.confirm(this.session, comment);
+      case "comment":
+        return await this.session.addCommentCondition(alarm.conditionId, alarm.eventId, comment);
+    }
   }
 
   /**
@@ -1083,13 +1448,19 @@ export class Model extends EventEmitter {
     return null;
   }
 
-  private async getEURangeAndEngineeringUnitsMaybe(nodeId: NodeId): Promise<{ euRange?: string; engineeringUnits?: string }> {
+  /** the unit and range of a variable (EngineeringUnits and EURange properties), cached */
+  public async getEngineeringInfo(nodeId: NodeId): Promise<EngineeringInfo> {
+    const { unit, low, high } = await this.getEURangeAndEngineeringUnitsMaybe(nodeId);
+    return { unit, low, high };
+  }
+
+  private async getEURangeAndEngineeringUnitsMaybe(nodeId: NodeId): Promise<EUProperties> {
     const key = nodeId.toString();
     if (this.euPropertiesCache.has(key)) {
       return this.euPropertiesCache.get(key)!;
     }
 
-    const result: { euRange?: string; engineeringUnits?: string } = {};
+    const result: EUProperties = {};
 
     if (!this.session) {
       return result;
@@ -1117,6 +1488,10 @@ export class Model extends EventEmitter {
                 const val = dv.value.value;
                 if (typeof val === "object" && val !== null && "low" in val && "high" in val) {
                   result.euRange = `[ ${val.low}, ${val.high} ]`;
+                  if (typeof val.low === "number" && typeof val.high === "number") {
+                    result.low = val.low;
+                    result.high = val.high;
+                  }
                 }
               }
             } catch (e) {
@@ -1135,6 +1510,9 @@ export class Model extends EventEmitter {
                     result.engineeringUnits = val.displayName.text || val.displayName.toString();
                   } else if (val.displayName) {
                     result.engineeringUnits = val.displayName.toString();
+                  }
+                  if (result.engineeringUnits && result.engineeringUnits !== "null") {
+                    result.unit = result.engineeringUnits;
                   }
                 }
               }
@@ -1400,6 +1778,9 @@ function dataValueValueToString(dataValue: DataValue, resolvedEnumString?: strin
       case VariantArrayType.Scalar:
         if (resolvedEnumString) {
           s = resolvedEnumString + " (" + value + ")";
+        } else if (typeof value === "number" || typeof value === "boolean" || typeof value === "string" || value instanceof Date || Buffer.isBuffer(value) || value instanceof LocalizedText) {
+          // the value itself (all its digits), not the Variant's debug text
+          s = typeof value === "number" ? String(value) : formatScalar(dataValue.value.dataType, value, 120);
         } else {
           s = dataValue.value.toString();
         }
@@ -1434,10 +1815,15 @@ function toString1(attribute: AttributeIds, dataValue: DataValue | null, dataTyp
     case AttributeIds.WriteMask:
     case AttributeIds.UserWriteMask:
       return " (" + value + ")";
-    case AttributeIds.NodeId:
-    case AttributeIds.BrowseName:
     case AttributeIds.DisplayName:
     case AttributeIds.Description:
+      // a LocalizedText: its text, and its locale when it has one
+      if (!value) {
+        return "null";
+      }
+      return value instanceof LocalizedText ? (value.text ?? "") + (value.locale ? `  [${value.locale}]` : "") : value.toString();
+    case AttributeIds.NodeId:
+    case AttributeIds.BrowseName:
     case AttributeIds.ValueRank:
     case AttributeIds.ArrayDimensions:
     case AttributeIds.Executable:

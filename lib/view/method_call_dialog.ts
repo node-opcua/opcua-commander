@@ -148,8 +148,8 @@ export class MethodCallDialog {
       case "up":
         if (n) this.current = (this.current + n - 1) % n;
         break;
+      // one Enter press arrives as "return" and "enter": react to "enter" only, or a method would be called twice
       case "enter":
-      case "return":
         void this.call();
         return;
       case "backspace":

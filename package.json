@@ -31,6 +31,7 @@
     "release:minor": "npm run build && npm run bundle && npx release-it minor --ci --npm.publish=false",
     "release:major": "npm run build && npm run bundle && npx release-it major --ci --npm.publish=false",
     "test": "vitest run",
+    "screenshots": "vitest run --config scripts/screenshots/vitest.config.ts",
     "ncu": "npx npm-check-updates -u -x chalk,yargs,env-paths,update-notifier,camel-case,cli-truncate",
     "start": "node bin/opcua-commander",
     "demo:secure": "node bin/opcua-commander -e opc.tcp://opcuademo.sterfive.com:26543 -s=SignAndEncrypt -P=Aes128_Sha256_RsaOaep -u=user1 -p=password1",

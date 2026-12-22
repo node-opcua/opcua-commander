@@ -3,15 +3,35 @@ import { format, callbackify } from "util";
 import chalk from "chalk";
 
 import { TreeItem } from "../widget/tree_item.js";
-import { ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNodeId, VariantArrayType } from "node-opcua-client";
+import { ClientAlarm, ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNodeId, VariantArrayType } from "node-opcua-client";
+import type { AlarmAction } from "../model/model.js";
 
 import { Tree } from "../widget/widget_tree.js";
 import { Model, NodeChild } from "../model/model.js";
-import { updateAlarmBox } from "./alarm_box.js";
+import { ALARM_HEADERS, alarmState, availableAlarmActions, updateAlarmBox } from "./alarm_box.js";
+import { TextPrompt } from "./text_prompt.js";
+import { colorNamespace } from "./namespace_colors.js";
+import { NamespaceTable } from "./namespace_table.js";
+import { ServerPanel } from "./server_panel.js";
+import { openSwitchUser, SwitchUserMemory } from "./switch_user.js";
 import { w } from "../utils/utils.js";
 import { EndpointViewer } from "./endpoint_viewer.js";
 import { MethodCallDialog } from "./method_call_dialog.js";
 import { ConnectionRecovery } from "./connection_recovery.js";
+import { ValueInspector } from "./value_inspector.js";
+import { ChoicePrompt } from "./choice_prompt.js";
+import { offerMonitorChildren } from "./monitor_children.js";
+import { fitColumns, keepLabelAboveJunctions, updateListTableRows } from "../widget/listtable_update.js";
+import { connectionStatusTags, statusIsTicking } from "./connection_status.js";
+
+const ALARM_LABEL = " {bold}Alarms - Conditions{/bold} {gray-fg}[Enter] acknowledge / confirm / comment{/gray-fg} ";
+
+/** the selected row of the Monitored Items list, with and without the keyboard */
+const SELECTED_FOCUSED = { bg: "blue", fg: "white", bold: true };
+const SELECTED_UNFOCUSED = { bg: "#3a3a3a", fg: "white", bold: false };
+
+/** the Monitored Items list is redrawn at most this often (ms), however many values change */
+const MONITORED_REFRESH_MS = 250;
 import type { ConnectionFailure } from "../model/connection_diagnosis.js";
 import { securityBadgeTags } from "../security/security.js";
 import "../blessed-terminfo-fix.js";
@@ -57,7 +77,6 @@ let refreshTimer: NodeJS.Timeout | null = null;
 
 export class View {
   private monitoredItemsList: any;
-  private $headers: string[] = [];
 
   public screen!: blessed.Widgets.Screen;
   public area1!: blessed.Widgets.BoxElement;
@@ -86,19 +105,33 @@ export class View {
   public model: Model;
   private endpointViewer!: EndpointViewer;
   private methodDialog!: MethodCallDialog;
+  private valueInspector!: ValueInspector;
+  private choicePrompt!: ChoicePrompt;
+  private textPrompt!: TextPrompt;
+  private namespaceTable!: NamespaceTable;
+  private serverPanel!: ServerPanel;
+  /** the last user name and certificate files typed in the switch-user dialog */
+  private switchUserMemory: SwitchUserMemory = {};
+  /** the alarms in the order of the rows of the Alarms panel */
+  private _alarmRows: ClientAlarm[] = [];
+  private _monitoredRefreshTimer?: NodeJS.Timeout;
+  private _statusTicker?: NodeJS.Timeout;
   private connectionRecovery!: ConnectionRecovery;
   public securityBadge!: blessed.Widgets.TextElement;
 
-  constructor(model: Model) {
+  /** `screen`: the terminal to draw on; by default the one the app runs in (another one for tests and screenshots) */
+  constructor(model: Model, screen?: blessed.Widgets.Screen) {
     this.model = model;
 
     // Create a screen object.
-    this.screen = blessed.screen({
-      smartCSR: true,
-      autoPadding: false,
-      fullUnicode: true,
-      title: "OPCUA CLI-Client",
-    });
+    this.screen =
+      screen ??
+      blessed.screen({
+        smartCSR: true,
+        autoPadding: false,
+        fullUnicode: true,
+        title: "OPCUA CLI-Client",
+      });
     // create the main area
     this.area1 = blessed.box({
       top: 0,
@@ -125,51 +158,49 @@ export class View {
     this.install_filterFormWindow();
     this.logWindow = this.install_logWindow();
     this.menuBar = this.install_mainMenu();
-    this.endpointViewer = new EndpointViewer(this.screen, this.model);
+    this.endpointViewer = new EndpointViewer(this.screen, this.model, {
+      onSwitched: () => this._onReconnected(),
+      onSwitchFailed: (failure) => this.showConnectionRecovery(failure),
+    });
     this.methodDialog = new MethodCallDialog(this.screen, this.model);
+    this.valueInspector = new ValueInspector(this.screen, this.model);
+    this.choicePrompt = new ChoicePrompt(this.screen);
+    this.textPrompt = new TextPrompt(this.screen);
+    this.namespaceTable = new NamespaceTable(this.screen, () => this.model.readNamespaces(), (nodeId) => void this._jumpToNode(nodeId));
+    // a popup by default; docked ([d]) over the Attributes / References area
+    this.serverPanel = new ServerPanel(
+      this.screen,
+      this.area1,
+      { top: 0, left: w2 + "+1", width: "60%-1", height: "50%" },
+      this.model,
+      (nodeId) => void this._jumpToNode(nodeId)
+    );
     this.connectionRecovery = new ConnectionRecovery(this.screen, this.model, {
       onConnected: () => this._onReconnected(),
       onQuit: () => this._onExit(),
     });
     this.install_securityBadge();
     
-    // Global focus cycling
-    this.screen.key(["tab"], () => {
+    // Global focus cycling: Tree → Attributes or References (or the docked server view) → Monitored Items → Log
+    const focusCycle = (): blessed.Widgets.BlessedElement[] => [
+      this.tree,
+      this.serverPanel.dockedElement ?? (this.attributeList.visible ? this.attributeList : this.referenceList),
+      this.monitoredItemsList,
+      this.logWindow,
+    ];
+    const cycleFocus = (step: 1 | -1) => {
       if (this.endpointViewer.isOpen) {
         return;
       }
-      if (this.screen.focused === this.tree) {
-        if (this.attributeList.visible) {
-            this.attributeList.focus();
-        } else {
-            this.referenceList.focus();
-        }
-      } else if (this.screen.focused === this.attributeList || this.screen.focused === this.referenceList) {
-        this.monitoredItemsList.focus();
-      } else if (this.screen.focused === this.monitoredItemsList) {
-        this.logWindow.focus();
-      } else {
-        this.tree.focus();
-      }
-    });
-    this.screen.key(["S-tab"], () => {
-      if (this.endpointViewer.isOpen) {
-        return;
-      }
-      if (this.screen.focused === this.tree) {
-        this.logWindow.focus();
-      } else if (this.screen.focused === this.logWindow) {
-        this.monitoredItemsList.focus();
-      } else if (this.screen.focused === this.monitoredItemsList) {
-        if (this.attributeList.visible) {
-            this.attributeList.focus();
-        } else {
-            this.referenceList.focus();
-        }
-      } else {
-        this.tree.focus();
-      }
-    });
+      const cycle = focusCycle();
+      const index = cycle.indexOf(this.screen.focused as blessed.Widgets.BlessedElement);
+      // from anything else (the referenceList while attributes show, a closed panel…): start at the tree
+      const next = index < 0 ? 0 : (index + step + cycle.length) % cycle.length;
+      cycle[next].focus();
+      this.screen.render();
+    };
+    this.screen.key(["tab"], () => cycleFocus(1));
+    this.screen.key(["S-tab"], () => cycleFocus(-1));
 
     // Global Help Command
     this.screen.key(["f1", "?"], () => {
@@ -403,13 +434,16 @@ export class View {
    {bold}Shift-Tab{/bold} : Cycle Focus Backward
    {bold}w{/bold}         : Write Value
    {bold}k{/bold}         : Call Method
-   {bold}s{/bold}         : Show Statistics
-   {bold}a{/bold}         : Toggle Alarms
+   {bold}s{/bold}         : Server view: ServerStatus, sessions, subscriptions, limits
+                 (Enter opens ▸, Backspace back, g go to, d dock / popup)
+   {bold}n{/bold}         : Namespace table (colour of each namespace)
+   {bold}a{/bold}         : Toggle Alarms (Enter on an alarm: acknowledge / confirm / comment)
    {bold}r{/bold}         : Toggle Reference / Attribute view
    {bold}[{/bold}         : History Back
    {bold}]{/bold}         : History Forward
    {bold}h{/bold}         : Toggle Subtype Mode
-   {bold}e{/bold}         : Endpoint Viewer (RSA / ECC security)
+   {bold}e{/bold}         : Endpoint Viewer (RSA / ECC / PQC security)
+   {bold}i{/bold}         : Switch User (anonymous / user name / X509) on the open session
    {bold}q / x{/bold}     : Exit Application
 
  {bold}{yellow-fg}Tree Explorer{/yellow-fg}{/bold}
@@ -417,7 +451,7 @@ export class View {
    {bold}→ / +{/bold}     : Expand Node
    {bold}← / -{/bold}     : Collapse Node
    {bold}f / /{/bold}     : Find / Filter Nodes
-   {bold}m{/bold}         : Monitor Node
+   {bold}m{/bold}         : Monitor Node (on an object: its variables)
 
    {bold}{yellow-fg}Search Bar (when active){/yellow-fg}{/bold}
      {bold}F3{/bold}        : Next Search Match
@@ -427,7 +461,13 @@ export class View {
      {bold}Escape{/bold}    : Cancel Search
 
  {bold}{yellow-fg}Monitored Items{/yellow-fg}{/bold}
+   {bold}Enter{/bold}     : Inspect Value (hex / text / base64 for ByteString)
    {bold}u{/bold}         : Unmonitor Selected Item
+
+ {bold}{yellow-fg}Endpoint Viewer{/yellow-fg}{/bold}
+   {bold}Enter{/bold}     : Switch to the Selected Endpoint (y to confirm)
+   {bold}l{/bold}         : Log the Command Line of the Endpoint
+   {bold}c{/bold}         : Show Client Certificates
 
  {bold}{yellow-fg}Info Log Window{/yellow-fg}{/bold}
    {bold}c{/bold}         : Clear Log
@@ -652,10 +692,21 @@ export class View {
       border: "line",
       scrollbar: scrollbar,
       noCellBorders: true,
-      style: { ...style },
+      // a listtable takes the selected row's style from style.cell.selected (style.selected is ignored)
+      style: {
+        ...style,
+        header: { fg: "cyan", bold: true },
+        cell: { selected: { ...SELECTED_UNFOCUSED } },
+      },
       align: "left",
     });
     this.area1.append(this.monitoredItemsList);
+    // the selected row stands out while the list has the keyboard, and stays visible (dimmer) when it has not
+    const selectedStyle = (this.monitoredItemsList as any).style.selected;
+    this.monitoredItemsList.on("focus", () => Object.assign(selectedStyle, SELECTED_FOCUSED));
+    this.monitoredItemsList.on("blur", () => Object.assign(selectedStyle, SELECTED_UNFOCUSED));
+    // blessed lays the table out again on resize: fit the columns to the new width
+    this.monitoredItemsList.on("resize", () => this._scheduleMonitoredRefresh(0));
 
     this.monitoredItemsHelp = blessed.text({
       parent: this.area1,
@@ -664,7 +715,7 @@ export class View {
       width: "60%-3",
       height: 1,
       tags: true,
-      content: " {yellow-fg}Actions:{/yellow-fg} [u] Unmonitor",
+      content: " {yellow-fg}Actions:{/yellow-fg} [Enter] inspect value  [u] Unmonitor",
       style: {
         bg: "black",
         fg: "white",
@@ -682,29 +733,64 @@ export class View {
       this.screen.render();
     });
 
-    this.monitoredItemsList.key(["u"], () => {
-      this._onUnmonitoredSelectedItem();
+    this.monitoredItemsList.key(["enter"], () => {
+      // open the full value of the selected row (row 0 is the header)
+      const node = this.model.monitoredNodeAt(((this.monitoredItemsList as any).selected ?? 1) - 1);
+      if (node) {
+        this.valueInspector.open(node);
+      }
     });
 
-    this.model.on("monitoredItemListUpdated", (monitoredItemsListData: any) => {
-      if (monitoredItemsListData.length > 0) {
-        this.monitoredItemsList.setRows(monitoredItemsListData);
-      } else {
-        // when using setRows with empty array, the view does not update.
-        // setting an empty row.
-        const empty = [[" "]];
-        this.monitoredItemsList.setRows(empty);
+    this.monitoredItemsList.key(["u"], () => {
+      // unmonitor the row selected in the list (row 0 is the header)
+      const index = ((this.monitoredItemsList as any).selected ?? 1) - 1;
+      const nodeId = this.model.monitoredNodeIdAt(index);
+      if (nodeId) {
+        this.model.unmonitorNodeId(nodeId);
       }
-      this.monitoredItemsList.render();
     });
+
+    // items added or removed: soon; values changed: a few times per second at most
+    this.model.on("monitoredItemListUpdated", () => this._scheduleMonitoredRefresh(0));
 
     this.model.on("monitoredItemChanged", this._onMonitoredItemChanged.bind(this));
 
     this.model.on("nodeChanged", this._onNodeChanged.bind(this));
   }
-  private _onMonitoredItemChanged(monitoredItemsListData: any /*node: any, dataValue: DataValue*/) {
-    this.monitoredItemsList.setRows(monitoredItemsListData);
-    this.monitoredItemsList.render();
+  /**
+   * Redraw the Monitored Items list at most every MONITORED_REFRESH_MS: with
+   * hundreds of items the values change hundreds of times per second, and a
+   * redraw per change made the list slow and the arrow keys unusable.
+   */
+  private _scheduleMonitoredRefresh(delay = MONITORED_REFRESH_MS) {
+    if (this._monitoredRefreshTimer) {
+      if (delay > 0) return;
+      clearTimeout(this._monitoredRefreshTimer);
+    }
+    this._monitoredRefreshTimer = setTimeout(() => {
+      this._monitoredRefreshTimer = undefined;
+      this._refreshMonitoredList();
+    }, delay);
+  }
+
+  /** rewrite the rows that changed, keeping the selected item (by NodeId) and the scroll position */
+  private _refreshMonitoredList() {
+    const list = this.monitoredItemsList as any;
+    if (!list || list.detached) return;
+    const selectedNodeId = this.model.monitoredNodeIdAt((list.selected ?? 1) - 1);
+    const data = this.model.monitoredRows();
+    const rows = fitColumns(
+      [["Name", "NodeId", "Value", "Range"], ...data.map((row) => row.map((cell) => String(cell)))],
+      (list.width as number) || 80,
+      [12, 12, 16]
+    ).map((row) => row.map((cell) => blessed.escape(cell))); // braces in a name or a value must stay text
+    const index = selectedNodeId ? data.findIndex((row) => row[1] === selectedNodeId) : -1;
+    updateListTableRows(list, rows, index >= 0 ? index : undefined);
+    this.screen.render();
+  }
+
+  private _onMonitoredItemChanged() {
+    this._scheduleMonitoredRefresh();
   }
 
   private install_logWindow() {
@@ -773,8 +859,7 @@ export class View {
   }
 
   private _onReconnected(): void {
-    const info = this.model.getConnectionInfo();
-    this.securityBadge.setContent(` ${securityBadgeTags(info.securityMode, info.securityPolicy)} {gray-fg}[e] endpoints{/gray-fg} `);
+    this._renderStatusBadge();
     this.populateTree();
     this.tree.focus();
     this.screen.render();
@@ -792,6 +877,28 @@ export class View {
       content: ` ${securityBadgeTags(info.securityMode, info.securityPolicy)} {gray-fg}[e] endpoints{/gray-fg} `,
     });
     this.area2.append(this.securityBadge);
+    this._renderStatusBadge();
+    this.model.on("connectionStateChanged", () => this._renderStatusBadge());
+    this.model.on("userChanged", () => this._renderStatusBadge());
+  }
+
+  /** the connection status dot, then the security badge, on the Info border */
+  private _renderStatusBadge(): void {
+    if (!this.securityBadge) return;
+    const info = this.model.getConnectionInfo();
+    const state = this.model.connectionState;
+    this.securityBadge.setContent(
+      ` ${connectionStatusTags(state)}  ${securityBadgeTags(info.securityMode, info.securityPolicy)}  {gray-fg}as{/gray-fg} {cyan-fg}${blessed.escape(this.model.currentUser)}{/cyan-fg} {gray-fg}[i] user  [e] endpoints{/gray-fg} `
+    );
+    // while reconnecting, the elapsed time counts up: redraw every second
+    if (statusIsTicking(state) && !this._statusTicker) {
+      this._statusTicker = setInterval(() => this._renderStatusBadge(), 1000);
+      this._statusTicker.unref?.();
+    } else if (!statusIsTicking(state) && this._statusTicker) {
+      clearInterval(this._statusTicker);
+      this._statusTicker = undefined;
+    }
+    this.screen.render();
   }
 
   public install_mainMenu(): blessed.Widgets.ListbarElement {
@@ -825,6 +932,10 @@ export class View {
         if (
           this.endpointViewer?.isOpen ||
           this.methodDialog?.isOpen ||
+          this.valueInspector?.isOpen ||
+          this.choicePrompt?.isOpen ||
+          this.textPrompt?.isOpen ||
+          this.namespaceTable?.isOpen ||
           this.connectionRecovery?.isOpen ||
           this.screen.focused === this.filterInputElement
         ) {
@@ -836,7 +947,7 @@ export class View {
       Endpoints: {
         keys: ["e"],
         callback: () => {
-          if (this.screen.focused === this.filterInputElement || this.methodDialog.isOpen || this.connectionRecovery.isOpen) {
+          if (this.screen.focused === this.filterInputElement || this.methodDialog.isOpen || this.valueInspector.isOpen || this.connectionRecovery.isOpen) {
             return;
           }
           if (this.endpointViewer.isOpen) {
@@ -858,9 +969,13 @@ export class View {
         keys: ["q", "x"], //["C-c", "escape"],
         callback: guard(() => this._onExit()),
       },
-      Stat: {
+      Server: {
         keys: ["s"],
-        callback: guard(() => this._onDumpStatistics()),
+        callback: guard(() => void this.serverPanel.toggle()),
+      },
+      Namespaces: {
+        keys: ["n"],
+        callback: guard(() => void this.namespaceTable.open()),
       },
       Alarm: {
         keys: ["a"],
@@ -869,6 +984,10 @@ export class View {
             this._onToggleAlarmWindows();
           }
         }),
+      },
+      User: {
+        keys: ["i"],
+        callback: guard(() => this._onSwitchUser()),
       },
       Call: {
         keys: ["k"],
@@ -1135,11 +1254,6 @@ export class View {
         references = references.filter(r => !r.isForward);
     }
 
-    const blessedColors = [
-        "white", "cyan", "green", "yellow", "magenta", "blue", "red",
-        "light-cyan", "light-green", "light-yellow", "light-magenta", "light-blue", "light-red"
-    ];
-
     const enrichedReferences = await Promise.all(references.map(async (ref) => {
       const direc = ref.isForward ? "->" : "<-";
       const refTypeNodeId = NodeId.resolveNodeId(ref.referenceTypeId);
@@ -1161,8 +1275,7 @@ export class View {
     const items = enrichedReferences.map((item) => {
       const ref = item.ref;
       const ns = ref.nodeId.namespace;
-      const color = blessedColors[ns % blessedColors.length];
-      const browseName = `{${color}-fg}${item.target}{/${color}-fg}`;
+      const browseName = colorNamespace(ns, blessed.escape(item.target));
       const nodeIdStr = chalk.grey(`(${ref.nodeId.toString()})`);
       return ` ${item.direc} ${item.refTypeName} : ${browseName} ${nodeIdStr}`;
     });
@@ -1207,8 +1320,7 @@ export class View {
       parent: this.area1,
       tags: true,
       fg: "green",
-      // label: "{bold}{cyan-fg}Alarms - Conditions {/cyan-fg}{/bold} ",
-      label: "Alarms - Conditions",
+      label: ALARM_LABEL,
       top: "top+6",
       left: "left+2",
       width: "100%-10",
@@ -1217,30 +1329,86 @@ export class View {
       border: "line",
       scrollbar: scrollbar,
       noCellBorders: false,
-      style: { ...style }!,
-      align : "left"
+      // a listtable takes the selected row's style from style.cell.selected
+      style: { ...style, header: { fg: "cyan", bold: true }, cell: { selected: { ...SELECTED_FOCUSED } } },
+      align: "left",
     });
-
-    this.$headers = [
-      "EventType",
-      "ConditionId",
-      "SourceName",
-      // "BranchId",
-      // "EventId",
-      "Message",
-      "Severity",
-      //"Enabled?", "Active?",  "Acked?", "Confirmed?", "Retain",
-      "E!AC",
-      "Comment",
-    ];
-
-    const data = [this.$headers];
-
-    this.alarmBox.setData(data);
+    this.alarmBox.setData([ALARM_HEADERS]);
+    keepLabelAboveJunctions(this.alarmBox);
 
     this.model.installAlarmMonitoring();
-    this.model.on("alarmChanged", (list: ClientAlarmList) => updateAlarmBox(list, this.alarmBox!, this.$headers, this.model));
+    this.model.on("alarmChanged", () => void this._refreshAlarmBox());
+    this.alarmBox.key(["enter"], () => void this._onAlarmAction());
+    this.alarmBox.on("resize", () => void this._refreshAlarmBox());
     this.alarmBox.focus();
+  }
+
+  /** [i]: re-activate the session as another user */
+  private _onSwitchUser() {
+    openSwitchUser(this.model, this.choicePrompt, this.textPrompt, this.switchUserMemory, () => this._renderStatusBadge());
+  }
+
+  /** redraw the Alarms panel, keeping the selected alarm */
+  private async _refreshAlarmBox() {
+    if (!this.alarmBox) return;
+    const selected = this._alarmRows[((this.alarmBox as any).selected ?? 1) - 1];
+    this._alarmRows = await updateAlarmBox(this.model.alarms(), this.alarmBox, this.model, selected?.conditionId.toString());
+  }
+
+  /** Enter on an alarm: acknowledge, confirm or comment it */
+  private async _onAlarmAction() {
+    if (!this.alarmBox) return;
+    const alarm = this._alarmRows[((this.alarmBox as any).selected ?? 1) - 1];
+    if (!alarm) return;
+    const name = await this.model.getBrowseNameMaybe(alarm.conditionId).catch(() => alarm.conditionId.toString());
+    const actions = availableAlarmActions(alarm);
+    if (actions.length === 0) {
+      console.log(`${name} is disabled: it cannot be acknowledged, confirmed or commented`);
+      return;
+    }
+    const state = alarmState(alarm);
+    const label: Record<AlarmAction, { key: string; text: string }> = {
+      acknowledge: { key: "a", text: "acknowledge" },
+      confirm: { key: "c", text: "confirm" },
+      comment: { key: "t", text: "add a comment" },
+    };
+    const ask = (action: AlarmAction) => () =>
+      this.textPrompt.open({
+        title: `${label[action].text[0].toUpperCase()}${label[action].text.slice(1)} ${name}`,
+        label: action === "comment" ? "Comment" : "Comment {gray-fg}(optional){/gray-fg}",
+        required: action === "comment",
+        submitLabel: label[action].text,
+        onSubmit: (comment) => this._runAlarmAction(alarm, name, action, comment),
+      });
+    const message = String((alarm.fields as any).message?.value?.text ?? "");
+    this.choicePrompt.open(
+      "Alarm",
+      [
+        `{bold}${blessed.escape(String(name))}{/bold}  ${state.active ? "{light-red-fg}active{/light-red-fg}" : "inactive"}` +
+          (state.hasAck ? `, ${state.acked ? "acknowledged" : "{yellow-fg}not acknowledged{/yellow-fg}"}` : "") +
+          (state.hasConfirm && state.acked ? `, ${state.confirmed ? "confirmed" : "{yellow-fg}not confirmed{/yellow-fg}"}` : ""),
+        `{gray-fg}${blessed.escape(message.replace(/\s+/g, " ").slice(0, 100))}{/gray-fg}`,
+      ],
+      [...actions.map((action) => ({ key: label[action].key, label: label[action].text, run: ask(action) })), { key: "escape", label: "cancel" }]
+    );
+  }
+
+  private async _runAlarmAction(alarm: ClientAlarm, name: string, action: AlarmAction, comment: string) {
+    const done = { acknowledge: "acknowledged", confirm: "confirmed", comment: "commented" }[action];
+    try {
+      const status = await this.model.alarmAction(alarm, action, comment);
+      if (status.isGood()) {
+        console.log(chalk.green(`✔ ${name} ${done}`) + (comment ? ` - "${comment}"` : ""));
+        this.alarmBox?.setLabel(`${ALARM_LABEL} {green-fg}✔ ${blessed.escape(String(name))} ${done}{/green-fg} `);
+      } else {
+        console.log(chalk.red(`✖ ${name} not ${done}: ${status.name}`) + chalk.gray(` ${status.description}`));
+        this.alarmBox?.setLabel(`${ALARM_LABEL} {red-fg}✖ ${blessed.escape(String(name))} not ${done}: ${status.name}{/red-fg} `);
+      }
+    } catch (err) {
+      console.log(chalk.red(`✖ ${name} not ${done}: ${(err as Error).message}`));
+      this.alarmBox?.setLabel(`${ALARM_LABEL} {red-fg}✖ not ${done}: ${blessed.escape((err as Error).message)}{/red-fg} `);
+    }
+    this.screen.render();
   }
 
   private hide_alarm_windows() {
@@ -1280,8 +1448,23 @@ export class View {
 
   private async _onMonitoredSelectedItem() {
     const treeItem = this.tree.getSelectedItem();
-    if (treeItem.node.monitoredItem) {
-      console.log(" Already monitoring ", treeItem.node.nodeId.toString());
+    const node = treeItem?.node;
+    if (!node) return;
+    // an object (or a folder) has no value: offer to monitor its variables instead
+    if (node.nodeClass === undefined || node.nodeClass === NodeClass.Object) {
+      try {
+        await offerMonitorChildren(this.model, this.choicePrompt, node);
+      } catch (err) {
+        console.log("cannot list the variables of", node.displayName, (err as Error).message);
+      }
+      return;
+    }
+    if (node.nodeClass !== NodeClass.Variable) {
+      console.log(` only variables and objects can be monitored: ${node.displayName} is a ${NodeClass[node.nodeClass]}`);
+      return;
+    }
+    if (this.model.isMonitored(node.nodeId)) {
+      console.log(" Already monitoring ", node.nodeId.toString());
       return;
     }
     await this.model.monitor_item(treeItem);
@@ -1308,25 +1491,11 @@ export class View {
 
   private _onUnmonitoredSelectedItem() {
     const treeItem = this.tree.getSelectedItem();
-    if (!treeItem.node.monitoredItem) {
+    if (!this.model.unmonitorNodeId(treeItem.node.nodeId.toString())) {
       console.log(treeItem.node.nodeId.toString(), " was not being monitored");
-      return;
     }
-    this.model.unmonitor_item(treeItem);
   }
 
-  private async _onDumpStatistics() {
-    console.log("-----------------------------------------------------------------------------------------");
-    console.log(chalk.green("     transaction count   : ", chalk.yellow(this.model.data.transactionCount)));
-    console.log(chalk.green("            sent bytes   : ", chalk.yellow(this.model.data.sentBytes)));
-    console.log(chalk.green("        received bytes   : ", chalk.yellow(this.model.data.receivedBytes)));
-    console.log(chalk.green("   token renewal count   : ", chalk.yellow(this.model.data.tokenRenewalCount)));
-    console.log(chalk.green("    reconnection count   : ", chalk.yellow(this.model.data.reconnectionCount)));
-    console.log("-----------------------------------------------------------------------------------------");
-    const treeItem = this.tree.getSelectedItem();
-    const browsePath = await this.model.extractBrowsePath(treeItem.node.nodeId);
-    console.log(chalk.cyan("selected node browse path :", chalk.magenta(browsePath)));
-  }
 
   public async run(): Promise<void> {
     return new Promise<void>((resolve) => {

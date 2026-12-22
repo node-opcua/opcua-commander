@@ -30,5 +30,8 @@ export function headlessScreen(columns = 120, rows = 40): blessed.Widgets.Screen
     output: Object.assign(output, { columns, rows, isTTY: true }) as any,
     terminal: "xterm",
     warnings: false,
+    // as the app's screen (lib/view/view.ts): children of a bordered box are not moved inside its border
+    autoPadding: false,
+    fullUnicode: true,
   } as any);
 }
