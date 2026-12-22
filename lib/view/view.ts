@@ -3,13 +3,16 @@ import { format, callbackify } from "util";
 import chalk from "chalk";
 
 import { TreeItem } from "../widget/tree_item.js";
-import { ClientAlarmList, NodeId, resolveNodeId, sameNodeId, VariantArrayType } from "node-opcua-client";
+import { ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNodeId, VariantArrayType } from "node-opcua-client";
 
 import { Tree } from "../widget/widget_tree.js";
 import { Model, NodeChild } from "../model/model.js";
 import { updateAlarmBox } from "./alarm_box.js";
 import { w } from "../utils/utils.js";
 import { EndpointViewer } from "./endpoint_viewer.js";
+import { MethodCallDialog } from "./method_call_dialog.js";
+import { ConnectionRecovery } from "./connection_recovery.js";
+import type { ConnectionFailure } from "../model/connection_diagnosis.js";
 import { securityBadgeTags } from "../security/security.js";
 import "../blessed-terminfo-fix.js";
 
@@ -82,6 +85,8 @@ export class View {
 
   public model: Model;
   private endpointViewer!: EndpointViewer;
+  private methodDialog!: MethodCallDialog;
+  private connectionRecovery!: ConnectionRecovery;
   public securityBadge!: blessed.Widgets.TextElement;
 
   constructor(model: Model) {
@@ -121,6 +126,11 @@ export class View {
     this.logWindow = this.install_logWindow();
     this.menuBar = this.install_mainMenu();
     this.endpointViewer = new EndpointViewer(this.screen, this.model);
+    this.methodDialog = new MethodCallDialog(this.screen, this.model);
+    this.connectionRecovery = new ConnectionRecovery(this.screen, this.model, {
+      onConnected: () => this._onReconnected(),
+      onQuit: () => this._onExit(),
+    });
     this.install_securityBadge();
     
     // Global focus cycling
@@ -757,6 +767,19 @@ export class View {
   }
 
   /** a badge on the top border of the Info panel: how this connection is secured (RSA / ECC / none) */
+  /** show the recovery screen instead of an empty explorer when the connection failed */
+  public showConnectionRecovery(failure: ConnectionFailure): void {
+    this.connectionRecovery.open(failure).catch((err) => console.log("connection recovery:", (err as Error).message));
+  }
+
+  private _onReconnected(): void {
+    const info = this.model.getConnectionInfo();
+    this.securityBadge.setContent(` ${securityBadgeTags(info.securityMode, info.securityPolicy)} {gray-fg}[e] endpoints{/gray-fg} `);
+    this.populateTree();
+    this.tree.focus();
+    this.screen.render();
+  }
+
   private install_securityBadge(): void {
     const info = this.model.getConnectionInfo();
     this.securityBadge = blessed.text({
@@ -799,7 +822,12 @@ export class View {
     const guard =
       (fn: () => any) =>
       (...args: any[]) => {
-        if (this.endpointViewer?.isOpen || this.screen.focused === this.filterInputElement) {
+        if (
+          this.endpointViewer?.isOpen ||
+          this.methodDialog?.isOpen ||
+          this.connectionRecovery?.isOpen ||
+          this.screen.focused === this.filterInputElement
+        ) {
           return;
         }
         return (fn as any)(...args);
@@ -808,7 +836,7 @@ export class View {
       Endpoints: {
         keys: ["e"],
         callback: () => {
-          if (this.screen.focused === this.filterInputElement) {
+          if (this.screen.focused === this.filterInputElement || this.methodDialog.isOpen || this.connectionRecovery.isOpen) {
             return;
           }
           if (this.endpointViewer.isOpen) {
@@ -1308,9 +1336,17 @@ export class View {
 
   private async _onCallMethodSelectedItem() {
     const treeItem = this.tree.getSelectedItem();
-    if (!treeItem || !treeItem.node) return;
-    console.log(" Call Method on ", treeItem.node.nodeId.toString());
-    // TODO: Implement method call
+    const node = treeItem?.node;
+    if (!node) return;
+    if (node.nodeClass !== NodeClass.Method) {
+      console.log(chalk.yellow(" [k] calls a method: select a method in the tree first (" + node.nodeId.toString() + " is not one)"));
+      return;
+    }
+    try {
+      await this.methodDialog.open(node.nodeId, node.parent?.nodeId, node.displayName);
+    } catch (err) {
+      console.log(chalk.red(" cannot call the method: " + (err as Error).message));
+    }
   }
 
   private _getPathToRoot(node: any): NodeId[] {
