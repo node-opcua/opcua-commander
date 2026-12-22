@@ -122,7 +122,8 @@ describe("acknowledge, confirm and comment against a server", () => {
     const table = blessed.listtable({ parent: screen, width: 150, height: 10, tags: true, keys: true, border: "line", align: "left" } as any) as any;
     const rows = await updateAlarmBox(m.alarms(), table, m);
     expect(rows).toHaveLength(1);
-    const line = table.ritems[1].replace(/\{[^}]*\}/g, "");
+    // blessed tags and the namespace colour codes
+    const line = table.ritems[1].replace(/\{[^}]*\}/g, "").replace(/\x1b\[[0-9;]*m/g, "");
     expect(line).toMatch(/ExclusiveLimitAlarmType\s+LevelAlarm\s+(1:)?Tank\s+Condition is 95/);
     expect(line).toContain("active · UNACKED");
     expect(line).not.toContain("locale=null");

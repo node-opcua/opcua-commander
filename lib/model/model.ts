@@ -4,6 +4,7 @@ import fs from "fs";
 import { exploreCertificate, certificateMatchesPrivateKey, readPrivateKey, readCertificate } from "node-opcua-crypto";
 
 import chalk from "chalk";
+import { NamespaceInfo, readNamespaces, readServerSnapshot, ServerSnapshot, ServerVariable, watchServerVariables } from "./server_info.js";
 const {
   bgBlueBright,
   yellow,
@@ -117,6 +118,19 @@ export function activationFailureReason(err: Error): string {
   if (!name) return message.trim();
   const description = (StatusCodes as unknown as Record<string, StatusCode | undefined>)[name]?.description;
   return description ? `${name}: ${description}` : name;
+}
+
+export interface ClientStatistics {
+  sessionId?: string;
+  sessionTimeoutMs?: number;
+  user: string;
+  subscriptions: number;
+  monitoredItems: number;
+  transactionCount: number;
+  sentBytes: number;
+  receivedBytes: number;
+  tokenRenewalCount: number;
+  reconnectionCount: number;
 }
 
 /** what can be done to an alarm from the Alarms panel */
@@ -985,6 +999,41 @@ export class Model extends EventEmitter {
     console.log(chalk.green("✔ now running as " + this.currentUser));
     this.emit("userChanged", this.currentUser);
     return { ok: true };
+  }
+
+  /** the namespace table, with each namespace's version and publication date when the server publishes them */
+  public async readNamespaces(): Promise<NamespaceInfo[]> {
+    if (!this.session) return [];
+    return await readNamespaces(this.session);
+  }
+
+  /** status, capabilities, limits and diagnostics of the server, in one Read */
+  public async readServerSnapshot(): Promise<ServerSnapshot | undefined> {
+    if (!this.session) return undefined;
+    return await readServerSnapshot(this.session);
+  }
+
+  /** follow the server status and diagnostics while the server panel is open; resolves with a stop function */
+  public async watchServer(onChange: (name: ServerVariable, value: any) => void): Promise<() => Promise<void>> {
+    if (!this.subscription) return async () => undefined;
+    return await watchServerVariables(this.subscription, onChange);
+  }
+
+  /** what this client did on the connection, for the server panel */
+  public clientStatistics(): ClientStatistics {
+    const session = this.session as any;
+    return {
+      sessionId: session?.sessionId?.toString(),
+      sessionTimeoutMs: session?.timeout,
+      user: this.currentUser,
+      subscriptions: this.subscription ? 1 : 0,
+      monitoredItems: this.monitoredItemCount,
+      transactionCount: this.data?.transactionCount ?? 0,
+      sentBytes: this.data?.sentBytes ?? 0,
+      receivedBytes: this.data?.receivedBytes ?? 0,
+      tokenRenewalCount: this.data?.tokenRenewalCount ?? 0,
+      reconnectionCount: this.data?.reconnectionCount ?? 0,
+    };
   }
 
   /** the alarms and conditions received so far (one per condition) */

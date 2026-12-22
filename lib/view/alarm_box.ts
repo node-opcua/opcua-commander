@@ -7,13 +7,10 @@ import { ClientAlarm, NodeId } from "node-opcua-client";
 import type { AlarmAction } from "../model/model.js";
 import { printable } from "../model/value_format.js";
 import { fitColumns, updateListTableRows } from "../widget/listtable_update.js";
+import { colorNamespace } from "./namespace_colors.js";
 
 export const ALARM_HEADERS = ["EventType", "Condition", "Source", "Message", "Severity", "State", "Comment"];
 
-const blessedColors = [
-  "white", "cyan", "green", "yellow", "magenta", "blue", "red",
-  "light-cyan", "light-green", "light-yellow", "light-magenta", "light-blue", "light-red",
-];
 
 /** the state of a condition, read from its event fields */
 export interface AlarmState {
@@ -83,13 +80,16 @@ async function nodeName(value: any, model?: { getBrowseNameMaybe(n: NodeId): Pro
   return model ? await model.getBrowseNameMaybe(nodeId) : nodeId.toString();
 }
 
-function nodeColor(value: any): string | undefined {
+/** a cell painter: the text in the colour of the node's namespace */
+function nodeColor(value: any): ((text: string) => string) | undefined {
   const nodeId = value instanceof NodeId ? value : value?.value instanceof NodeId ? value.value : undefined;
-  return nodeId ? blessedColors[nodeId.namespace % blessedColors.length] : undefined;
+  return nodeId ? (text: string) => colorNamespace(nodeId.namespace, text) : undefined;
 }
 
+const tagColor = (color: string) => (text: string) => `{${color}-fg}${text}{/${color}-fg}`;
+
 /** one row per alarm: plain text cells, and the colour of each cell */
-export async function alarmRow(alarm: ClientAlarm, model?: any): Promise<{ cells: string[]; colors: (string | undefined)[] }> {
+export async function alarmRow(alarm: ClientAlarm, model?: any): Promise<{ cells: string[]; colors: (((text: string) => string) | undefined)[] }> {
   const fields = alarm.fields as any;
   const state = alarmState(alarm);
   const stateText = alarmStateText(state);
@@ -104,7 +104,7 @@ export async function alarmRow(alarm: ClientAlarm, model?: any): Promise<{ cells
     stateText.text,
     state.enabled ? printable(fieldText(fields.comment)) : "-",
   ];
-  const colors = [nodeColor(alarm.eventType), nodeColor(alarm.conditionId), undefined, undefined, undefined, stateText.color, undefined];
+  const colors = [nodeColor(alarm.eventType), nodeColor(alarm.conditionId), undefined, undefined, undefined, tagColor(stateText.color), undefined];
   return { cells: cells.map((c) => printable(c)), colors };
 }
 
@@ -120,9 +120,9 @@ export async function updateAlarmBox(alarms: ClientAlarm[], alarmBox: Widgets.Li
   const fitted = fitColumns([ALARM_HEADERS, ...rows.map((r) => r.cells)], (table.width as number) || 120, [10, 10, 10, 20, 8, 12, 10], [4, 5]);
   const tagged = fitted.map((row, r) =>
     row.map((cell, c) => {
-      const color = r > 0 ? rows[r - 1].colors[c] : undefined;
+      const paint = r > 0 ? rows[r - 1].colors[c] : undefined;
       const text = blessed.escape(cell);
-      return color ? `{${color}-fg}${text}{/${color}-fg}` : text;
+      return paint ? paint(text) : text;
     })
   );
   const index = selectedConditionId ? alarms.findIndex((a) => a.conditionId.toString() === selectedConditionId) : -1;

@@ -10,6 +10,9 @@ import { Tree } from "../widget/widget_tree.js";
 import { Model, NodeChild } from "../model/model.js";
 import { ALARM_HEADERS, alarmState, availableAlarmActions, updateAlarmBox } from "./alarm_box.js";
 import { TextPrompt } from "./text_prompt.js";
+import { colorNamespace } from "./namespace_colors.js";
+import { NamespaceTable } from "./namespace_table.js";
+import { ServerPanel } from "./server_panel.js";
 import { openSwitchUser, SwitchUserMemory } from "./switch_user.js";
 import { w } from "../utils/utils.js";
 import { EndpointViewer } from "./endpoint_viewer.js";
@@ -105,6 +108,8 @@ export class View {
   private valueInspector!: ValueInspector;
   private choicePrompt!: ChoicePrompt;
   private textPrompt!: TextPrompt;
+  private namespaceTable!: NamespaceTable;
+  private serverPanel!: ServerPanel;
   /** the last user name and certificate files typed in the switch-user dialog */
   private switchUserMemory: SwitchUserMemory = {};
   /** the alarms in the order of the rows of the Alarms panel */
@@ -158,6 +163,15 @@ export class View {
     this.valueInspector = new ValueInspector(this.screen, this.model);
     this.choicePrompt = new ChoicePrompt(this.screen);
     this.textPrompt = new TextPrompt(this.screen);
+    this.namespaceTable = new NamespaceTable(this.screen, () => this.model.readNamespaces(), (nodeId) => void this._jumpToNode(nodeId));
+    // over the Attributes / References area
+    this.serverPanel = new ServerPanel(
+      this.screen,
+      this.area1,
+      { top: 0, left: w2 + "+1", width: "60%-1", height: "50%" },
+      this.model,
+      (nodeId) => void this._jumpToNode(nodeId)
+    );
     this.connectionRecovery = new ConnectionRecovery(this.screen, this.model, {
       onConnected: () => this._onReconnected(),
       onQuit: () => this._onExit(),
@@ -434,7 +448,8 @@ export class View {
    {bold}Shift-Tab{/bold} : Cycle Focus Backward
    {bold}w{/bold}         : Write Value
    {bold}k{/bold}         : Call Method
-   {bold}s{/bold}         : Show Statistics
+   {bold}s{/bold}         : Server panel: status, sessions, limits, this client (+/- detail)
+   {bold}n{/bold}         : Namespace table (colour of each namespace)
    {bold}a{/bold}         : Toggle Alarms (Enter on an alarm: acknowledge / confirm / comment)
    {bold}r{/bold}         : Toggle Reference / Attribute view
    {bold}[{/bold}         : History Back
@@ -933,6 +948,7 @@ export class View {
           this.valueInspector?.isOpen ||
           this.choicePrompt?.isOpen ||
           this.textPrompt?.isOpen ||
+          this.namespaceTable?.isOpen ||
           this.connectionRecovery?.isOpen ||
           this.screen.focused === this.filterInputElement
         ) {
@@ -966,9 +982,13 @@ export class View {
         keys: ["q", "x"], //["C-c", "escape"],
         callback: guard(() => this._onExit()),
       },
-      Stat: {
+      Server: {
         keys: ["s"],
-        callback: guard(() => this._onDumpStatistics()),
+        callback: guard(() => void this.serverPanel.toggle()),
+      },
+      Namespaces: {
+        keys: ["n"],
+        callback: guard(() => void this.namespaceTable.open()),
       },
       Alarm: {
         keys: ["a"],
@@ -1247,11 +1267,6 @@ export class View {
         references = references.filter(r => !r.isForward);
     }
 
-    const blessedColors = [
-        "white", "cyan", "green", "yellow", "magenta", "blue", "red",
-        "light-cyan", "light-green", "light-yellow", "light-magenta", "light-blue", "light-red"
-    ];
-
     const enrichedReferences = await Promise.all(references.map(async (ref) => {
       const direc = ref.isForward ? "->" : "<-";
       const refTypeNodeId = NodeId.resolveNodeId(ref.referenceTypeId);
@@ -1273,8 +1288,7 @@ export class View {
     const items = enrichedReferences.map((item) => {
       const ref = item.ref;
       const ns = ref.nodeId.namespace;
-      const color = blessedColors[ns % blessedColors.length];
-      const browseName = `{${color}-fg}${item.target}{/${color}-fg}`;
+      const browseName = colorNamespace(ns, blessed.escape(item.target));
       const nodeIdStr = chalk.grey(`(${ref.nodeId.toString()})`);
       return ` ${item.direc} ${item.refTypeName} : ${browseName} ${nodeIdStr}`;
     });
@@ -1494,18 +1508,6 @@ export class View {
     }
   }
 
-  private async _onDumpStatistics() {
-    console.log("-----------------------------------------------------------------------------------------");
-    console.log(chalk.green("     transaction count   : ", chalk.yellow(this.model.data.transactionCount)));
-    console.log(chalk.green("            sent bytes   : ", chalk.yellow(this.model.data.sentBytes)));
-    console.log(chalk.green("        received bytes   : ", chalk.yellow(this.model.data.receivedBytes)));
-    console.log(chalk.green("   token renewal count   : ", chalk.yellow(this.model.data.tokenRenewalCount)));
-    console.log(chalk.green("    reconnection count   : ", chalk.yellow(this.model.data.reconnectionCount)));
-    console.log("-----------------------------------------------------------------------------------------");
-    const treeItem = this.tree.getSelectedItem();
-    const browsePath = await this.model.extractBrowsePath(treeItem.node.nodeId);
-    console.log(chalk.cyan("selected node browse path :", chalk.magenta(browsePath)));
-  }
 
   public async run(): Promise<void> {
     return new Promise<void>((resolve) => {

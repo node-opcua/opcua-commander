@@ -161,6 +161,18 @@ Press **`a`** to open the Alarms panel: one row per condition, with its event ty
 * Then type a comment (optional for acknowledge and confirm) and press `Enter`. The result shows on the panel border and in the log: `✔ LevelAlarm acknowledged`, or why the server refused it (`BadConditionBranchAlreadyAcked`, `BadUserAccessDenied`, …).
 * The selection stays on the same alarm while new events arrive.
 
+### 🩻 Server Panel (New!)
+Press **`s`** to see how the server is doing, over the Attributes / References area:
+* **Status**: state, service level, uptime, server clock and its offset from this machine, shutdown, redundancy, auditing.
+* **Sessions & subscriptions**: current and maximum, totals, timeouts, rejected requests and sessions.
+* **This client**: who the session runs as, round-trip time, monitored items, reconnections, requests and bytes.
+* **Limits** (operation limits and capabilities, `no limit` for 0), **Build**, **Profiles & locales**.
+
+The layout follows the width: one column of key figures on a narrow terminal, two or three columns with every detail on a wide one; **`+`** / **`-`** show more or less. The status and diagnostics follow the server live (a subscription while the panel is open); **`R`** reads the rest again. What needs attention is coloured: a server that is not Running, a service level under 200, rejected requests that rise while you watch (▲), a clock more than 2 s off. **`↑`/`↓`** and **`Enter`** go to the variable behind a line in the tree, to monitor it with `m`.
+
+### 🎨 Namespace Table (New!)
+Press **`n`** for the namespace table: index, URI, and the version and publication date from the server's NamespaceMetadata objects. Each namespace shows in the colour it has in the tree, the References panel and the Alarms panel; 26 colours, so up to 26 namespaces each get their own (past that, `≡ns1` says which one shares it). **`Enter`** goes to the namespace's metadata object in the tree.
+
 ### 👤 Switch User on the Open Session (New!)
 Press **`i`** to run the session as another user without reconnecting (OPC UA ActivateSession): subscriptions and monitored items stay.
 * The dialog offers only the identity types the endpoint accepts: **`a`** anonymous, **`u`** user name and password (the password is masked), **`c`** X509 certificate and private key files (PEM or DER, `~` allowed).
@@ -271,6 +283,14 @@ On the first ECC connection the server rejects the unknown client certificate: m
 * **`Arrow Up / Down`, `PageUp / PageDown`, `g` / `G`**: Scroll.
 * **`p`**: Pause / resume the live updates.
 * **`Escape`, `q` or `Enter`**: Close.
+
+### Server Panel (`s`)
+* **`+`** / **`-`**: More / less detail. **`R`**: Read the capabilities again.
+* **`↑` / `↓`**, **`Enter`**: Go to the variable behind a line in the tree.
+* **`s`** / **`Esc`**: Close.
+
+### Namespace Table (`n`)
+* **`↑` / `↓`**, **`Enter`**: Go to the namespace's metadata object in the tree. **`Esc`** / **`n`**: Close.
 
 ### Switch User (`i`)
 * **`a`** / **`u`** / **`c`**: Anonymous, user name and password, or X509 certificate (only those the endpoint accepts).

@@ -2,6 +2,7 @@ import chalk from "chalk";
 import { assert, NodeId, sameNodeId, NodeClass } from "node-opcua-client";
 import blessed, { Widgets } from "blessed";
 import { TreeItem } from "./tree_item.js";
+import { colorNamespace } from "../view/namespace_colors.js";
 
 // some unicode icon characters ►▼◊◌○●□▪▫֎☺◘♦
 
@@ -9,21 +10,6 @@ function isFunction(variableToCheck: any) {
     return variableToCheck instanceof Function;
 }
 
-const nsColors = [
-    chalk.white,
-    chalk.cyan,
-    chalk.green,
-    chalk.yellow,
-    chalk.magenta,
-    chalk.blue,
-    chalk.red,
-    chalk.cyanBright,
-    chalk.greenBright,
-    chalk.yellowBright,
-    chalk.magentaBright,
-    chalk.blueBright,
-    chalk.redBright,
-];
 
 function toContent(node: any, isLastChild: boolean, parent: any, showNamespace: boolean): any {
 
@@ -49,13 +35,12 @@ function toContent(node: any, isLastChild: boolean, parent: any, showNamespace: 
     }
 
     const ns = node.nodeId ? node.nodeId.namespace : 0;
-    const color = nsColors[ns % nsColors.length];
     
     let nameWithNs = node.name;
     if (showNamespace && ns !== 0) {
         nameWithNs = "(" + ns + ") " + node.name;
     }
-    nameWithNs = color(nameWithNs);
+    nameWithNs = colorNamespace(ns, nameWithNs);
 
     const str = node.prefix + s + c + nameWithNs + typeName;
 
