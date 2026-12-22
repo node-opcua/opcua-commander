@@ -34,7 +34,17 @@ export function flushLog(): void {
   logWindow.screen.render();
 }
 
+/**
+ * node-opcua's alarm client warns about the RefreshStartEvent (i=2787) and RefreshEndEvent
+ * (i=2788) that bracket every ConditionRefresh, because they carry no ConditionId; they never
+ * do: the warning says nothing to the user, so it stays out of the log.
+ */
+export function isLogNoise(line: string): boolean {
+  return /not acknowledgeable condition -+ ns=0;i=278[78]\b/.test(line);
+}
+
 function queue(str: string): void {
+  if (isLogNoise(str)) return;
   pending.push(...str.split("\n"));
   if (pending.length > MAX_LOG_LINES) pending = pending.slice(-MAX_LOG_LINES);
   if (!flushTimer) flushTimer = setTimeout(flushLog, FLUSH_DELAY);

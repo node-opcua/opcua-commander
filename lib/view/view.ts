@@ -21,7 +21,7 @@ import { ConnectionRecovery } from "./connection_recovery.js";
 import { ValueInspector } from "./value_inspector.js";
 import { ChoicePrompt } from "./choice_prompt.js";
 import { offerMonitorChildren } from "./monitor_children.js";
-import { fitColumns, updateListTableRows } from "../widget/listtable_update.js";
+import { fitColumns, keepLabelAboveJunctions, updateListTableRows } from "../widget/listtable_update.js";
 import { connectionStatusTags, statusIsTicking } from "./connection_status.js";
 
 const ALARM_LABEL = " {bold}Alarms - Conditions{/bold} {gray-fg}[Enter] acknowledge / confirm / comment{/gray-fg} ";
@@ -119,16 +119,19 @@ export class View {
   private connectionRecovery!: ConnectionRecovery;
   public securityBadge!: blessed.Widgets.TextElement;
 
-  constructor(model: Model) {
+  /** `screen`: the terminal to draw on; by default the one the app runs in (another one for tests and screenshots) */
+  constructor(model: Model, screen?: blessed.Widgets.Screen) {
     this.model = model;
 
     // Create a screen object.
-    this.screen = blessed.screen({
-      smartCSR: true,
-      autoPadding: false,
-      fullUnicode: true,
-      title: "OPCUA CLI-Client",
-    });
+    this.screen =
+      screen ??
+      blessed.screen({
+        smartCSR: true,
+        autoPadding: false,
+        fullUnicode: true,
+        title: "OPCUA CLI-Client",
+      });
     // create the main area
     this.area1 = blessed.box({
       top: 0,
@@ -1331,6 +1334,7 @@ export class View {
       align: "left",
     });
     this.alarmBox.setData([ALARM_HEADERS]);
+    keepLabelAboveJunctions(this.alarmBox);
 
     this.model.installAlarmMonitoring();
     this.model.on("alarmChanged", () => void this._refreshAlarmBox());

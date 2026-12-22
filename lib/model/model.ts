@@ -40,6 +40,7 @@ import {
   MessageSecurityMode,
   MonitoringMode,
   NodeClass,
+  LocalizedText,
   NodeId,
   OPCUAClient,
   ReadValueIdOptions,
@@ -62,7 +63,7 @@ import { getStandardDataTypeFactory } from "node-opcua-factory";
 
 import { extractBrowsePath } from "../utils/extract_browse_path.js";
 import { TreeItem } from "../widget/tree_item.js";
-import { EngineeringInfo, formatRangeCell, formatValueCell, withUnit } from "./value_format.js";
+import { EngineeringInfo, formatRangeCell, formatScalar, formatValueCell, withUnit } from "./value_format.js";
 
 const HAS_PROPERTY = resolveNodeId("HasProperty");
 
@@ -1777,6 +1778,9 @@ function dataValueValueToString(dataValue: DataValue, resolvedEnumString?: strin
       case VariantArrayType.Scalar:
         if (resolvedEnumString) {
           s = resolvedEnumString + " (" + value + ")";
+        } else if (typeof value === "number" || typeof value === "boolean" || typeof value === "string" || value instanceof Date || Buffer.isBuffer(value) || value instanceof LocalizedText) {
+          // the value itself (all its digits), not the Variant's debug text
+          s = typeof value === "number" ? String(value) : formatScalar(dataValue.value.dataType, value, 120);
         } else {
           s = dataValue.value.toString();
         }
@@ -1811,10 +1815,15 @@ function toString1(attribute: AttributeIds, dataValue: DataValue | null, dataTyp
     case AttributeIds.WriteMask:
     case AttributeIds.UserWriteMask:
       return " (" + value + ")";
-    case AttributeIds.NodeId:
-    case AttributeIds.BrowseName:
     case AttributeIds.DisplayName:
     case AttributeIds.Description:
+      // a LocalizedText: its text, and its locale when it has one
+      if (!value) {
+        return "null";
+      }
+      return value instanceof LocalizedText ? (value.text ?? "") + (value.locale ? `  [${value.locale}]` : "") : value.toString();
+    case AttributeIds.NodeId:
+    case AttributeIds.BrowseName:
     case AttributeIds.ValueRank:
     case AttributeIds.ArrayDimensions:
     case AttributeIds.Executable:

@@ -48,22 +48,26 @@ describe("Monitored Items list with many items", () => {
 
   it("stays fast: 300 items changing 20 times costs far less than re-creating the rows", () => {
     const screen = headlessScreen();
-    const table = makeTable(screen) as any;
-    updateListTableRows(table, [header, ...makeRows(300, 0)]);
+    const inPlaceTable = makeTable(screen) as any;
+    const recreatedTable = makeTable(screen) as any;
+    updateListTableRows(inPlaceTable, [header, ...makeRows(300, 0)]);
+    recreatedTable.setRows([header, ...makeRows(300, 0)]);
 
-    let started = performance.now();
-    for (let t = 1; t <= 20; t++) {
-      updateListTableRows(table, [header, ...makeRows(300, t)]);
+    // the update itself, timed without the render (the same work either way);
+    // both ways in turn, three rounds, the best of each: a busy CI runner only slows a round down
+    const time = (update: (t: number) => void) => {
+      const started = performance.now();
+      for (let t = 1; t <= 20; t++) update(t);
+      const elapsed = performance.now() - started;
       screen.render();
+      return elapsed;
+    };
+    let inPlace = Infinity;
+    let recreate = Infinity;
+    for (let round = 0; round < 3; round++) {
+      inPlace = Math.min(inPlace, time((t) => updateListTableRows(inPlaceTable, [header, ...makeRows(300, t + round * 20)])));
+      recreate = Math.min(recreate, time((t) => recreatedTable.setRows([header, ...makeRows(300, t + round * 20)])));
     }
-    const inPlace = performance.now() - started;
-
-    started = performance.now();
-    for (let t = 1; t <= 20; t++) {
-      table.setRows([header, ...makeRows(300, t)]);
-      screen.render();
-    }
-    const recreate = performance.now() - started;
     expect(inPlace).toBeLessThan(recreate);
     screen.destroy();
   });

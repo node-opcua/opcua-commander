@@ -99,3 +99,17 @@ export function updateListTableRows(table: any, rows: string[][], selectIndex?: 
   table.childBase = Math.min(previousBase, Math.max(0, last));
   if (last >= 1) table.select(Math.min(Math.max(1, target), last));
 }
+
+/**
+ * blessed's ListTable draws the junctions of its columns ("┬") on its top
+ * border after the border and its label: they cut through the label text.
+ * Draw the label again after them.
+ */
+export function keepLabelAboveJunctions(table: any): void {
+  const render = table.render.bind(table);
+  table.render = function () {
+    const coords = render();
+    if (coords && this._label && !this._label.hidden) this._label.render();
+    return coords;
+  };
+}

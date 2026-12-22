@@ -5,6 +5,7 @@
  * Enter switches the connection to the selected endpoint, in place.
  */
 import blessed from "blessed";
+import { wrapTagged } from "./tagged_text.js";
 import { SecurityPolicy } from "node-opcua-client";
 import type { Model } from "../model/model.js";
 import type { ConnectionFailure } from "../model/connection_diagnosis.js";
@@ -238,7 +239,15 @@ export class EndpointViewer {
       lines.push("");
       lines.push(p.dim("press [c] to show this client's RSA and ECC certificates"));
     }
-    this.details.setContent(lines.map((l) => " " + l).join("\n"));
+    // the box would wrap a long line at a place of its choosing (mid-word, under the label):
+    // wrap it here, the rest of the value under the value column
+    const width = Math.max(20, ((this.details.width as number) || 80) - 5);
+    const fitted = lines.flatMap((line) => {
+      const plain = line.replace(/\{[^}]*\}/g, "");
+      const valueColumn = /^(\s*\S.*?\s{2,})\S/.exec(plain)?.[1].length ?? 2;
+      return wrapTagged(line, width, " ".repeat(Math.min(valueColumn, Math.floor(width / 2))));
+    });
+    this.details.setContent(fitted.map((l) => " " + l).join("\n"));
     this.details.setScroll(0);
     this.screen.render();
   }

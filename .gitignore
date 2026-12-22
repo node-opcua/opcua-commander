@@ -14,3 +14,5 @@ credentials*
 *.tsbuildinfo
 bin/usr/
 bin/.bin/
+# text copies of the README screenshots (npm run screenshots), to check them without a viewer
+docs/screenshots/*.txt
