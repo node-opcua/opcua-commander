@@ -74,7 +74,7 @@ export class EndpointViewer {
       top: 5,
       left: 1,
       width: "48%",
-      height: "100%-7",
+      height: "100%-8",
       tags: true,
       keys: true,
       vi: true,
@@ -96,7 +96,7 @@ export class EndpointViewer {
       top: 5,
       left: "48%+1",
       width: "52%-2",
-      height: "100%-7",
+      height: "100%-8",
       tags: true,
       keys: true,
       vi: true,
@@ -111,7 +111,7 @@ export class EndpointViewer {
 
     blessed.text({
       parent: this.container,
-      bottom: 1,
+      bottom: 0,
       left: 2,
       width: "100%-5",
       height: 1,
@@ -171,6 +171,14 @@ export class EndpointViewer {
       ...reportHeaderLines(report, p),
     ];
     this.header!.setContent(headerLines.map((l) => " " + l).join("\n"));
+    // the header grows with what the server offers (a PQC line, a "ranks higher" note):
+    // move the list and the details below it
+    const top = 1 + headerLines.length;
+    this.header!.height = headerLines.length;
+    for (const pane of [this.list!, this.details!]) {
+      pane.top = top;
+      pane.height = `100%-${top + 3}` as any;
+    }
 
     this.list!.setItems(report.endpoints.map((ep) => endpointRow(ep, p, report.endpoints.indexOf(ep) === this.currentIndex, maxSecurityLevel(report), 23, 6)) as any);
     const start = this.currentIndex >= 0 ? this.currentIndex : 0;

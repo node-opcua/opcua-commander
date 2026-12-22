@@ -11,7 +11,7 @@
 import "node-opcua-security-ecc";
 import { MessageSecurityMode, SecurityPolicy } from "node-opcua-client";
 
-export type PolicyFamily = "none" | "rsa" | "ecc";
+export type PolicyFamily = "none" | "rsa" | "ecc" | "pqc";
 export type PolicyStatus = "insecure" | "deprecated" | "standard" | "recommended" | "experimental";
 
 export interface PolicyInfo {
@@ -28,6 +28,14 @@ export interface PolicyInfo {
   signature?: string;
   keyExchange?: string;
   encryption?: string;
+  /**
+   * true when the details above are read from the policy name rather than known:
+   * the post-quantum policies are not standardised by the OPC Foundation yet, so
+   * each server names them its own way.
+   */
+  guessed?: boolean;
+  /** for a post-quantum policy: what it protects against a quantum computer, and what not */
+  postQuantum?: string;
 }
 
 const POLICY_URI_PREFIX = "http://opcfoundation.org/UA/SecurityPolicy#";
@@ -109,6 +117,140 @@ function eccSymmetric(variant: string | undefined): string {
   }
 }
 
+/** anything in a policy name that says "post-quantum" */
+const PQC_MARKERS = /ml[-_]?kem|kyber|ml[-_]?dsa|dilithium|slh[-_]?dsa|sphincs|falcon|frodo|hqc|mceliece|hybrid|pqc|post[-_]?quantum/i;
+
+export function isPostQuantumName(name: string): boolean {
+  return PQC_MARKERS.test(name);
+}
+
+function findCurve(name: string): { key: string; label: string } | undefined {
+  const m = /(nistP256|nistP384|nistP521|brainpoolP256r1|brainpoolP384r1|curve25519|curve448|x25519|x448|p256|p384)/i.exec(name);
+  if (!m) {
+    return undefined;
+  }
+  const key = m[1];
+  const aliases: Record<string, string> = {
+    p256: "nistP256",
+    p384: "nistP384",
+    nistp521: "nistP521",
+    x25519: "curve25519",
+    x448: "curve448",
+  };
+  const canonical = aliases[key.toLowerCase()] ?? Object.keys(CURVES).find((k) => k.toLowerCase() === key.toLowerCase()) ?? key;
+  return { key: canonical, label: CURVES[canonical] || (canonical === "nistP521" ? "NIST P-521 (secp521r1)" : canonical) };
+}
+
+function ecdhName(curve: { key: string; label: string }): string {
+  if (curve.key === "curve25519") return "X25519";
+  if (curve.key === "curve448") return "X448";
+  return `ECDH ${curve.label.split(" (")[0]}`;
+}
+
+function ecdsaName(curve: { key: string; label: string }): string {
+  if (curve.key === "curve25519") return "EdDSA (Ed25519)";
+  if (curve.key === "curve448") return "EdDSA (Ed448)";
+  return `ECDSA ${curve.label.split(" (")[0]}`;
+}
+
+/**
+ * Best guess at a post-quantum policy from its name alone, e.g.
+ * `nistP256_Hybrid_MlKem768_AesGcm` or `ECC_ML_KEM_nistP256_ChaChaPoly`.
+ *
+ * - `MlKem768`, `ML_KEM_1024`, `Kyber512`: the key encapsulation (FIPS 203); ML-KEM-768
+ *   when no parameter set is named, the usual choice.
+ * - `Hybrid`, or an `ECC_` policy that adds ML-KEM: ECDH on the named curve combined
+ *   with ML-KEM, so the channel stays safe if either one is broken.
+ * - `MlDsa65`, `SlhDsa`, `Falcon`: a post-quantum signature; otherwise the signature is
+ *   the classical one of the named curve (ECDSA) or RSA.
+ * - `AesGcm`, `Aes256Gcm`, `ChaChaPoly`: the symmetric cipher.
+ */
+export function guessPostQuantumPolicy(name: string): Omit<PolicyInfo, "name" | "uri" | "supported"> {
+  const curve = findCurve(name);
+
+  let kem: string | undefined;
+  const mlkem = /ml[-_]?kem[-_]?(512|768|1024)?/i.exec(name);
+  const kyber = /kyber[-_]?(512|768|1024)?/i.exec(name);
+  if (mlkem) {
+    kem = `ML-KEM-${mlkem[1] ?? "768"}`;
+  } else if (kyber) {
+    kem = `Kyber-${kyber[1] ?? "768"} (draft ML-KEM)`;
+  } else if (/frodo/i.test(name)) {
+    kem = "FrodoKEM";
+  } else if (/hqc/i.test(name)) {
+    kem = "HQC";
+  } else if (/mceliece/i.test(name)) {
+    kem = "Classic McEliece";
+  }
+
+  let pqSignature: string | undefined;
+  const mldsa = /ml[-_]?dsa[-_]?(44|65|87)?/i.exec(name);
+  const dilithium = /dilithium[-_]?(2|3|5)?/i.exec(name);
+  const falcon = /falcon[-_]?(512|1024)?/i.exec(name);
+  if (mldsa) {
+    pqSignature = `ML-DSA-${mldsa[1] ?? "65"}`;
+  } else if (dilithium) {
+    pqSignature = `Dilithium${dilithium[1] ?? "3"} (draft ML-DSA)`;
+  } else if (/slh[-_]?dsa|sphincs/i.test(name)) {
+    pqSignature = "SLH-DSA (SPHINCS+)";
+  } else if (falcon) {
+    pqSignature = `Falcon-${falcon[1] ?? "512"}`;
+  }
+
+  const hybrid = /hybrid/i.test(name) || (/^ECC_/i.test(name) && !!kem && !!curve);
+
+  const classicalSignature = curve ? ecdsaName(curve) : /rsa/i.test(name) ? "RSA" : undefined;
+  let signature: string | undefined;
+  if (pqSignature && classicalSignature && hybrid) {
+    signature = `${classicalSignature} + ${pqSignature} (composite)`;
+  } else {
+    signature = pqSignature ?? classicalSignature;
+  }
+
+  let keyExchange: string | undefined;
+  if (kem && curve && hybrid) {
+    keyExchange = `${ecdhName(curve)} + ${kem} (hybrid)`;
+  } else if (kem) {
+    keyExchange = kem;
+  } else if (curve) {
+    keyExchange = `${ecdhName(curve)} (ephemeral keys)`;
+  }
+
+  let encryption: string | undefined;
+  const aesGcm = /aes[-_]?(128|192|256)?[-_]?gcm/i.exec(name);
+  if (aesGcm) {
+    encryption = `AES${aesGcm[1] ? "-" + aesGcm[1] : ""}-GCM (AEAD)`;
+  } else if (/chacha/i.test(name)) {
+    encryption = "ChaCha20-Poly1305 (AEAD)";
+  } else if (/aes[-_]?(128|256)?[-_]?cbc/i.test(name)) {
+    encryption = "AES-CBC + HMAC";
+  }
+
+  let postQuantum: string;
+  if (kem && pqSignature) {
+    postQuantum = "key exchange and signatures are post-quantum";
+  } else if (kem) {
+    postQuantum =
+      "post-quantum key exchange: recorded traffic stays secret against a future quantum computer; " +
+      `the signatures stay classical${signature ? " (" + signature + ")" : ""}`;
+  } else if (pqSignature) {
+    postQuantum = "post-quantum signatures; the key exchange stays classical";
+  } else {
+    postQuantum = "named as post-quantum, but the name does not say which algorithms";
+  }
+
+  return {
+    family: "pqc",
+    status: "experimental",
+    guessed: true,
+    curve: curve?.label,
+    signature,
+    keyExchange,
+    encryption,
+    postQuantum,
+  };
+}
+
 export function policyShortName(uriOrName: string | undefined | null): string {
   if (!uriOrName) {
     return "None";
@@ -126,6 +268,11 @@ export function describePolicy(uriOrName: string | undefined | null): PolicyInfo
   const known = KNOWN[name];
   if (known) {
     return { name, uri, supported, ...known };
+  }
+
+  // not standard yet: each server names them its own way, so read what the name says
+  if (isPostQuantumName(name)) {
+    return { name, uri, supported, ...guessPostQuantumPolicy(name) };
   }
 
   // ECC_<curve>[_<variant>] : ECC_nistP256, ECC_brainpoolP384r1_AesGcm, ECC_curve25519_ChaChaPoly ...
@@ -163,6 +310,13 @@ export function parseSecurityPolicy(input: string | undefined | null): SecurityP
   }
   const wanted = policyShortName(`${input}`.trim()).toLowerCase();
   const name = SUPPORTED_POLICIES.find((n) => n.toLowerCase() === wanted);
+  if (!name && isPostQuantumName(wanted)) {
+    throw new Error(
+      `"${input}" is a post-quantum security policy: opcua-commander cannot use it yet, ` +
+        `node-opcua has no post-quantum SecureChannel.\n` +
+        `Valid policies are: ${SUPPORTED_POLICIES.join(", ")}`
+    );
+  }
   if (!name) {
     throw new Error(
       `Unknown security policy "${input}".\n` + `Valid policies are: ${SUPPORTED_POLICIES.join(", ")}`
@@ -350,7 +504,9 @@ export function resolveSecuritySettings(argv: SecurityOptions): SecuritySettings
 export function securityBadgeTags(mode: MessageSecurityMode, policy: string): string {
   const info = describePolicy(policy);
   const family =
-    info.family === "ecc"
+    info.family === "pqc"
+      ? "{cyan-fg}{bold} PQC {/bold}{/cyan-fg}"
+      : info.family === "ecc"
       ? "{magenta-fg}{bold} ECC {/bold}{/magenta-fg}"
       : info.family === "rsa"
         ? "{blue-fg}{bold} RSA {/bold}{/blue-fg}"
