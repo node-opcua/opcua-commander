@@ -71,7 +71,14 @@ export interface SvgOptions {
   title: string;
 }
 
-export function screenToSvg(screen: blessed.Widgets.Screen, options: SvgOptions): string {
+/** what a screen holds, as SVG elements placed in the window, and the window's size */
+interface Drawing {
+  width: number;
+  height: number;
+  elements: string[];
+}
+
+function drawScreen(screen: blessed.Widgets.Screen): Drawing {
   const lines = (screen as any).lines as [number, string][][];
   const rows = lines.length;
   const columns = lines[0]?.length ?? 0;
@@ -88,15 +95,13 @@ export function screenToSvg(screen: blessed.Widgets.Screen, options: SvgOptions)
     const baseline = top + CELL_HEIGHT * 0.74;
     let col = 0;
     while (col < columns) {
-      const [attr, ch] = line[col];
-      const style = styleOf(attr);
+      const style = styleOf(line[col][0]);
       // runs of the same background
       let end = col + 1;
       while (end < columns && styleOf(line[end][0]).bg === style.bg) end++;
       if (style.bg) {
         backgrounds.push(`<rect x="${(x0 + col * CELL_WIDTH).toFixed(1)}" y="${top}" width="${((end - col) * CELL_WIDTH).toFixed(1)}" height="${CELL_HEIGHT}" fill="${style.bg}"/>`);
       }
-      void ch;
       col = end;
     }
     // text and box drawing
@@ -148,20 +153,87 @@ export function screenToSvg(screen: blessed.Widgets.Screen, options: SvgOptions)
   });
 
   const paths = [...strokes.entries()].map(([color, d]) => `<path d="${d.join("")}" stroke="${color}" stroke-width="1.2" fill="none"/>`);
+  return {
+    width,
+    height,
+    elements: [
+      `<g font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="${FONT_SIZE}">`,
+      ...backgrounds,
+      ...paths,
+      ...texts,
+      `</g>`,
+    ],
+  };
+}
+
+const TITLE_FONT = `font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"`;
+
+/** a terminal window: the frame, its three dots, then what goes in it */
+function windowSvg(width: number, height: number, label: string, inside: string[]): string {
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(0)}" height="${height.toFixed(0)}" viewBox="0 0 ${width.toFixed(0)} ${height.toFixed(0)}" role="img" aria-label="${escapeXml(options.title)}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(0)}" height="${height.toFixed(0)}" viewBox="0 0 ${width.toFixed(0)} ${height.toFixed(0)}" role="img" aria-label="${escapeXml(label)}">`,
     `<rect width="100%" height="100%" rx="10" fill="${DEFAULT_BG}"/>`,
     `<rect width="100%" height="${TITLE_BAR}" rx="10" fill="#1b1e23"/><rect y="${TITLE_BAR - 10}" width="100%" height="10" fill="#1b1e23"/>`,
     `<circle cx="20" cy="17" r="6" fill="#ff5f57"/><circle cx="40" cy="17" r="6" fill="#febc2e"/><circle cx="60" cy="17" r="6" fill="#28c840"/>`,
-    `<text x="${(width / 2).toFixed(0)}" y="22" text-anchor="middle" fill="#8b929e" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">${escapeXml(options.title)}</text>`,
-    `<g font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="${FONT_SIZE}">`,
-    ...backgrounds,
-    ...paths,
-    ...texts,
-    `</g>`,
+    ...inside,
     `</svg>`,
     "",
   ].join("\n");
+}
+
+const titleText = (width: number, title: string, fill = "#8b929e") =>
+  `<text x="${(width / 2).toFixed(0)}" y="22" text-anchor="middle" fill="${fill}" ${TITLE_FONT} font-size="13">${escapeXml(title)}</text>`;
+
+export function screenToSvg(screen: blessed.Widgets.Screen, options: SvgOptions): string {
+  const drawing = drawScreen(screen);
+  return windowSvg(drawing.width, drawing.height, options.title, [titleText(drawing.width, options.title), ...drawing.elements]);
+}
+
+/** one screen of the tour, and what the window title says while it shows */
+export interface TourScene {
+  screen: string[];
+  caption: string;
+}
+
+/** a screen kept for the tour: drawn now, shown later */
+export function tourScene(screen: blessed.Widgets.Screen, caption: string): TourScene & { width: number; height: number } {
+  const drawing = drawScreen(screen);
+  return { screen: drawing.elements, caption, width: drawing.width, height: drawing.height };
+}
+
+/**
+ * The screens one after the other, `seconds` each, for ever: one SVG with a CSS
+ * animation, which GitHub plays in a README image. Dots on the title bar say
+ * which screen of how many shows. With reduced motion asked for, the first screen stays.
+ */
+export function tourSvg(scenes: (TourScene & { width: number; height: number })[], label: string, seconds = 4.5): string {
+  const { width, height } = scenes[0];
+  const count = scenes.length;
+  const cycle = seconds * count;
+  // a scene's share of the cycle, in %: fade in, stay, fade out
+  const share = 100 / count;
+  const fade = (0.35 / cycle) * 100;
+  const pct = (n: number) => `${n.toFixed(3)}%`;
+  const style = [
+    `<style>`,
+    `.scene{opacity:0;animation:tour ${cycle}s linear infinite}`,
+    `@keyframes tour{0%{opacity:0}${pct(fade)}{opacity:1}${pct(share - fade)}{opacity:1}${pct(share)}{opacity:0}100%{opacity:0}}`,
+    ...scenes.map((_, i) => `.s${i}{animation-delay:${(i * seconds).toFixed(2)}s}`),
+    `@media (prefers-reduced-motion: reduce){.scene{animation:none}.s0{opacity:1}}`,
+    `</style>`,
+  ];
+  const dotX = (i: number) => width - 20 - (count - 1 - i) * 16;
+  const dots = scenes.map((_, i) => `<circle cx="${dotX(i)}" cy="17" r="4" fill="#3a3f4b"/>`);
+  const groups = scenes.map((scene, i) =>
+    [
+      `<g class="scene s${i}">`,
+      titleText(width, `opcua-commander — ${scene.caption}`, "#c8ccd4"),
+      `<circle cx="${dotX(i)}" cy="17" r="4" fill="#61afef"/>`,
+      ...scene.screen,
+      `</g>`,
+    ].join("\n")
+  );
+  return windowSvg(width, height, label, [...style, ...dots, ...groups]);
 }
 
 /** the screen as plain text, to wait until it shows something */

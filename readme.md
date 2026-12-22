@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/main.svg" alt="opcua-commander: the address space tree, the attributes of an AnalogItem, and live values with their units and range gauges">
+  <img src="docs/screenshots/tour.svg" alt="A tour of opcua-commander: the address space and live values, the value inspector, the endpoints, a method call, alarms and the server view">
 </p>
 
 ## Try it now
@@ -47,6 +47,8 @@ The tree shows every node with its type, and each namespace in its own colour (*
 - **Go back and forward** through the nodes you visited with **`[`** and **`]`**.
 - **Write a value** with **`w`**.
 - **Toggle subtype mode** with **`h`**, to walk type hierarchies through `HasSubtype` only.
+
+<p align="center"><img src="docs/screenshots/main.svg" alt="The address space tree, the attributes of an AnalogItem, and live values with their units and range gauges"></p>
 
 ### Monitor live values
 
@@ -280,7 +282,7 @@ On the first ECC connection the server rejects the unknown client certificate: m
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome on [GitHub](https://github.com/node-opcua/opcua-commander). `npm test` runs the tests. `npm run screenshots` draws the pictures of this page again from the real interface, against a demo plant server.
+Bug reports, ideas and pull requests are welcome on [GitHub](https://github.com/node-opcua/opcua-commander). `npm test` runs the tests. `npm run screenshots` draws the pictures of this page again, and the animated tour at the top, from the real interface against a demo plant server.
 
 ## Made by Sterfive
 

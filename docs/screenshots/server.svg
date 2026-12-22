@@ -100,9 +100,9 @@
 <text x="64.4" y="169.3" fill="#5c6370" textLength="100.8" lengthAdjust="spacingAndGlyphs">ServiceLevel</text>
 <text x="316.4" y="169.3" fill="#c8ccd4" textLength="201.6" lengthAdjust="spacingAndGlyphs">255  ▕████████▏  healthy</text>
 <text x="652.4" y="169.3" fill="#5c6370" textLength="92.4" lengthAdjust="spacingAndGlyphs">(RoundTrip)</text>
-<text x="862.4" y="169.3" fill="#c8ccd4" textLength="134.4" lengthAdjust="spacingAndGlyphs">4 ms at 17:21:04</text>
+<text x="862.4" y="169.3" fill="#c8ccd4" textLength="134.4" lengthAdjust="spacingAndGlyphs">5 ms at 17:34:32</text>
 <text x="64.4" y="187.3" fill="#5c6370" textLength="75.6" lengthAdjust="spacingAndGlyphs">StartTime</text>
-<text x="316.4" y="187.3" fill="#c8ccd4" textLength="159.6" lengthAdjust="spacingAndGlyphs">2026-12-22 17:20:59</text>
+<text x="316.4" y="187.3" fill="#c8ccd4" textLength="159.6" lengthAdjust="spacingAndGlyphs">2026-12-22 17:34:27</text>
 <text x="652.4" y="187.3" fill="#5c6370" textLength="134.4" lengthAdjust="spacingAndGlyphs">(MonitoredItems)</text>
 <text x="862.4" y="187.3" fill="#c8ccd4" textLength="16.8" lengthAdjust="spacingAndGlyphs">10</text>
 <text x="64.4" y="205.3" fill="#5c6370" textLength="67.2" lengthAdjust="spacingAndGlyphs">(Uptime)</text>
@@ -110,9 +110,9 @@
 <text x="652.4" y="205.3" fill="#5c6370" textLength="126.0" lengthAdjust="spacingAndGlyphs">(Reconnections)</text>
 <text x="862.4" y="205.3" fill="#c8ccd4">0</text>
 <text x="64.4" y="223.3" fill="#5c6370" textLength="92.4" lengthAdjust="spacingAndGlyphs">CurrentTime</text>
-<text x="316.4" y="223.3" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs">17:21:05</text>
+<text x="316.4" y="223.3" fill="#c8ccd4" textLength="67.2" lengthAdjust="spacingAndGlyphs">17:34:32</text>
 <text x="652.4" y="223.3" fill="#5c6370" textLength="75.6" lengthAdjust="spacingAndGlyphs">SessionId</text>
-<text x="862.4" y="223.3" fill="#c8ccd4" textLength="336.0" lengthAdjust="spacingAndGlyphs">ns=1;g=0E98DA43-7A00-0863-952F-74F916CE…</text>
+<text x="862.4" y="223.3" fill="#c8ccd4" textLength="336.0" lengthAdjust="spacingAndGlyphs">ns=1;g=E57D4FC3-4F46-CA9A-9FB9-0F3BB182…</text>
 <text x="1206.8" y="223.3" fill="#56b6c2">▸</text>
 <text x="64.4" y="241.3" fill="#5c6370" textLength="109.2" lengthAdjust="spacingAndGlyphs">(ClockOffset)</text>
 <text x="316.4" y="241.3" fill="#c8ccd4" textLength="50.4" lengthAdjust="spacingAndGlyphs">+0.0 s</text>

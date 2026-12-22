@@ -17,11 +17,21 @@ import { View } from "../../lib/view/view.js";
 import { initLogger, setLogWindow, flushLog } from "../../lib/logger.js";
 import { headlessScreen } from "../../test/headless_screen.js";
 import { scratchFolder, startDemoServer } from "./demo_server.js";
-import { screenText, screenToSvg } from "./screen_svg.js";
+import { screenText, screenToSvg, tourScene, tourSvg } from "./screen_svg.js";
 
 const COLUMNS = 150;
 const ROWS = 44;
 const OUTPUT = path.join(__dirname, "../../docs/screenshots");
+
+/** the animated tour (docs/screenshots/tour.svg): its screens in this order, and what the title says on each */
+const TOUR: [name: string, caption: string][] = [
+  ["main", "browse the address space, monitor live values"],
+  ["inspector", "inspect any value: hex, text or Base64"],
+  ["endpoints", "endpoints and security: RSA, ECC, post-quantum"],
+  ["method", "call methods, arguments checked as you type"],
+  ["alarms", "acknowledge, confirm and comment alarms"],
+  ["server", "server health, sessions and subscriptions"],
+];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -74,11 +84,14 @@ it("takes the README screenshots", async () => {
     }
     throw new Error(`the screen never showed ${what}:\n${screenText(screen)}`);
   };
+  const scenes = new Map<string, ReturnType<typeof tourScene>>();
   const shot = async (name: string, title: string, settle = 600) => {
     await sleep(settle);
     flushLog();
     screen.render();
     fs.writeFileSync(path.join(OUTPUT, `${name}.svg`), screenToSvg(screen, { title }));
+    const caption = TOUR.find(([n]) => n === name)?.[1];
+    if (caption) scenes.set(name, tourScene(screen, caption));
     fs.writeFileSync(path.join(OUTPUT, `${name}.txt`), screenText(screen)); // to check the picture without a viewer
   };
   const goTo = async (nodeId: string, shows: string) => {
@@ -166,6 +179,16 @@ it("takes the README screenshots", async () => {
       await shot("inspector", title, 800);
       press("escape");
     }
+
+    const missing = TOUR.filter(([name]) => !scenes.has(name)).map(([name]) => name);
+    if (missing.length) throw new Error(`the tour misses ${missing.join(", ")}`);
+    fs.writeFileSync(
+      path.join(OUTPUT, "tour.svg"),
+      tourSvg(
+        TOUR.map(([name]) => scenes.get(name)!),
+        "opcua-commander: the address space, live values, the value inspector, endpoints, a method call, alarms and the server view"
+      )
+    );
   } finally {
     setLogWindow(null);
     screen.destroy();

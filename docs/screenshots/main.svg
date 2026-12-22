@@ -74,7 +74,7 @@
 <text x="72.8" y="205.3" fill="#c8ccd4">►</text>
 <text x="106.4" y="205.3" fill="#98c379" textLength="151.2" lengthAdjust="spacingAndGlyphs">[V] CameraSnapshot</text>
 <text x="266.0" y="205.3" fill="#c8ccd4" textLength="184.8" lengthAdjust="spacingAndGlyphs">[BaseDataVariableType]</text>
-<text x="534.8" y="205.3" fill="#c8ccd4" textLength="302.4" lengthAdjust="spacingAndGlyphs">Value....................: 82.995 °C</text>
+<text x="534.8" y="205.3" fill="#c8ccd4" textLength="302.4" lengthAdjust="spacingAndGlyphs">Value....................: 83.018 °C</text>
 <text x="72.8" y="223.3" fill="#c8ccd4">►</text>
 <text x="106.4" y="223.3" fill="#98c379" textLength="142.8" lengthAdjust="spacingAndGlyphs">[O] DrumLevelHigh</text>
 <text x="257.6" y="223.3" fill="#c8ccd4" textLength="210.0" lengthAdjust="spacingAndGlyphs">[ExclusiveLimitAlarmType]</text>
@@ -86,11 +86,11 @@
 <text x="72.8" y="259.3" fill="#c8ccd4">►</text>
 <text x="106.4" y="259.3" fill="#98c379" textLength="109.2" lengthAdjust="spacingAndGlyphs">[V] FlueGasO2</text>
 <text x="224.0" y="259.3" fill="#c8ccd4" textLength="134.4" lengthAdjust="spacingAndGlyphs">[AnalogItemType]</text>
-<text x="534.8" y="259.3" fill="#c8ccd4" textLength="537.6" lengthAdjust="spacingAndGlyphs">SourceTimestamp..........: 2026-12-22T16:21:01.000Z ns:913625000</text>
+<text x="534.8" y="259.3" fill="#c8ccd4" textLength="537.6" lengthAdjust="spacingAndGlyphs">SourceTimestamp..........: 2026-12-22T16:34:28.253Z ns:535958000</text>
 <text x="72.8" y="277.3" fill="#c8ccd4">►</text>
 <text x="106.4" y="277.3" fill="#98c379" textLength="75.6" lengthAdjust="spacingAndGlyphs">[V] Level</text>
 <text x="190.4" y="277.3" fill="#c8ccd4" textLength="134.4" lengthAdjust="spacingAndGlyphs">[AnalogItemType]</text>
-<text x="534.8" y="277.3" fill="#c8ccd4" textLength="537.6" lengthAdjust="spacingAndGlyphs">ServerTimestamp..........: 2026-12-22T16:21:01.000Z ns:913625000</text>
+<text x="534.8" y="277.3" fill="#c8ccd4" textLength="537.6" lengthAdjust="spacingAndGlyphs">ServerTimestamp..........: 2026-12-22T16:34:28.253Z ns:535958000</text>
 <text x="72.8" y="295.3" fill="#c8ccd4">►</text>
 <text x="106.4" y="295.3" fill="#98c379" textLength="151.2" lengthAdjust="spacingAndGlyphs">[V] OperatingHours</text>
 <text x="266.0" y="295.3" fill="#c8ccd4" textLength="184.8" lengthAdjust="spacingAndGlyphs">[BaseDataVariableType]</text>
@@ -112,27 +112,27 @@
 <text x="72.8" y="385.3" fill="#c8ccd4">►</text>
 <text x="106.4" y="385.3" fill="#98c379" textLength="168.0" lengthAdjust="spacingAndGlyphs">[O] SteamPressureLow</text>
 <text x="282.8" y="385.3" fill="#c8ccd4" textLength="210.0" lengthAdjust="spacingAndGlyphs">[ExclusiveLimitAlarmType]</text>
-<text x="534.8" y="385.3" fill="#c8ccd4" textLength="714.0" lengthAdjust="spacingAndGlyphs">Temperature    ns=2;i=1004 84.554 °C                            ▕███████   ▏  0 … 120</text>
+<text x="534.8" y="385.3" fill="#c8ccd4" textLength="714.0" lengthAdjust="spacingAndGlyphs">Temperature    ns=2;i=1004 84.567 °C                            ▕███████   ▏  0 … 120</text>
 <text x="72.8" y="403.3" fill="#c8ccd4">►</text>
 <text x="106.4" y="403.3" fill="#98c379" textLength="67.2" lengthAdjust="spacingAndGlyphs">[M] Stop</text>
 <text x="534.8" y="403.3" fill="#c8ccd4" textLength="705.6" lengthAdjust="spacingAndGlyphs">Pressure       ns=2;i=1007 6.596 bar                            ▕██████▋   ▏  0 … 10</text>
 <text x="72.8" y="421.3" fill="#c8ccd4" font-weight="700">►</text>
 <text x="106.4" y="421.3" fill="#c8ccd4" textLength="268.8" lengthAdjust="spacingAndGlyphs" font-weight="700">[V] Temperature [AnalogItemType]</text>
-<text x="534.8" y="421.3" fill="#c8ccd4" textLength="714.0" lengthAdjust="spacingAndGlyphs">Level          ns=2;i=1010 94.501 %                             ▕█████████▌▏  0 … 100</text>
+<text x="534.8" y="421.3" fill="#c8ccd4" textLength="714.0" lengthAdjust="spacingAndGlyphs">Level          ns=2;i=1010 94.498 %                             ▕█████████▌▏  0 … 100</text>
 <text x="72.8" y="439.3" fill="#c8ccd4">►</text>
 <text x="106.4" y="439.3" fill="#98c379" textLength="134.4" lengthAdjust="spacingAndGlyphs">[V] ValveOpening</text>
 <text x="249.2" y="439.3" fill="#c8ccd4" textLength="134.4" lengthAdjust="spacingAndGlyphs">[AnalogItemType]</text>
-<text x="534.8" y="439.3" fill="#c8ccd4" textLength="705.6" lengthAdjust="spacingAndGlyphs">FlowRate       ns=2;i=1013 28.427 m³/h                          ▕█████▋    ▏  0 … 50</text>
+<text x="534.8" y="439.3" fill="#c8ccd4" textLength="705.6" lengthAdjust="spacingAndGlyphs">FlowRate       ns=2;i=1013 28.417 m³/h                          ▕█████▋    ▏  0 … 50</text>
 <text x="64.4" y="457.3" fill="#c8ccd4">►</text>
 <text x="81.2" y="457.3" fill="#98c379">o</text>
 <text x="106.4" y="457.3" fill="#98c379" textLength="92.4" lengthAdjust="spacingAndGlyphs">[O] Boiler2</text>
 <text x="207.2" y="457.3" fill="#c8ccd4" textLength="134.4" lengthAdjust="spacingAndGlyphs">[BaseObjectType]</text>
-<text x="534.8" y="457.3" fill="#c8ccd4" textLength="714.0" lengthAdjust="spacingAndGlyphs">ValveOpening   ns=2;i=1016 37.079 %                             ▕███▊      ▏  0 … 100</text>
+<text x="534.8" y="457.3" fill="#c8ccd4" textLength="714.0" lengthAdjust="spacingAndGlyphs">ValveOpening   ns=2;i=1016 37.075 %                             ▕███▊      ▏  0 … 100</text>
 <text x="64.4" y="475.3" fill="#c8ccd4">►</text>
 <text x="81.2" y="475.3" fill="#98c379">o</text>
 <text x="106.4" y="475.3" fill="#98c379" textLength="100.8" lengthAdjust="spacingAndGlyphs">[O] Conveyor</text>
 <text x="215.6" y="475.3" fill="#c8ccd4" textLength="134.4" lengthAdjust="spacingAndGlyphs">[BaseObjectType]</text>
-<text x="534.8" y="475.3" fill="#c8ccd4" textLength="705.6" lengthAdjust="spacingAndGlyphs">FlueGasO2      ns=2;i=1019 3.282 %                              ▕█▋        ▏  0 … 21</text>
+<text x="534.8" y="475.3" fill="#c8ccd4" textLength="705.6" lengthAdjust="spacingAndGlyphs">FlueGasO2      ns=2;i=1019 3.283 %                              ▕█▋        ▏  0 … 21</text>
 <text x="56.0" y="493.3" fill="#c8ccd4">►</text>
 <text x="72.8" y="493.3" fill="#abb2bf">o</text>
 <text x="98.0" y="493.3" fill="#abb2bf" textLength="84.0" lengthAdjust="spacingAndGlyphs">[O] Server</text>
@@ -160,16 +160,16 @@
 <text x="904.4" y="601.3" fill="#5c6370" textLength="16.8" lengthAdjust="spacingAndGlyphs">as</text>
 <text x="929.6" y="601.3" fill="#56b6c2" textLength="117.6" lengthAdjust="spacingAndGlyphs">UserName admin</text>
 <text x="1055.6" y="601.3" fill="#5c6370" textLength="193.2" lengthAdjust="spacingAndGlyphs">[i] user  [e] endpoints</text>
-<text x="30.8" y="619.3" fill="#c8ccd4" textLength="369.6" lengthAdjust="spacingAndGlyphs">value  Level ns=2;i=1010  changed to  94.631</text>
-<text x="30.8" y="637.3" fill="#c8ccd4" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=2;i=1013  changed to  29.278</text>
-<text x="30.8" y="655.3" fill="#c8ccd4" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=2;i=1016  changed to  37.559</text>
-<text x="30.8" y="673.3" fill="#c8ccd4" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlueGasO2 ns=2;i=1019  changed to  3.203</text>
-<text x="30.8" y="691.3" fill="#c8ccd4" textLength="420.0" lengthAdjust="spacingAndGlyphs">value  Temperature ns=2;i=1004  changed to  84.554</text>
+<text x="30.8" y="619.3" fill="#c8ccd4" textLength="369.6" lengthAdjust="spacingAndGlyphs">value  Level ns=2;i=1010  changed to  94.629</text>
+<text x="30.8" y="637.3" fill="#c8ccd4" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=2;i=1013  changed to  29.260</text>
+<text x="30.8" y="655.3" fill="#c8ccd4" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=2;i=1016  changed to  37.547</text>
+<text x="30.8" y="673.3" fill="#c8ccd4" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlueGasO2 ns=2;i=1019  changed to  3.204</text>
+<text x="30.8" y="691.3" fill="#c8ccd4" textLength="420.0" lengthAdjust="spacingAndGlyphs">value  Temperature ns=2;i=1004  changed to  84.567</text>
 <text x="30.8" y="709.3" fill="#c8ccd4" textLength="386.4" lengthAdjust="spacingAndGlyphs">value  Pressure ns=2;i=1007  changed to  6.596</text>
-<text x="30.8" y="727.3" fill="#c8ccd4" textLength="369.6" lengthAdjust="spacingAndGlyphs">value  Level ns=2;i=1010  changed to  94.501</text>
-<text x="30.8" y="745.3" fill="#c8ccd4" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=2;i=1013  changed to  28.427</text>
-<text x="30.8" y="763.3" fill="#c8ccd4" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=2;i=1016  changed to  37.079</text>
-<text x="30.8" y="781.3" fill="#c8ccd4" textLength="394.8" lengthAdjust="spacingAndGlyphs" font-weight="700">value  FlueGasO2 ns=2;i=1019  changed to  3.282</text>
+<text x="30.8" y="727.3" fill="#c8ccd4" textLength="369.6" lengthAdjust="spacingAndGlyphs">value  Level ns=2;i=1010  changed to  94.498</text>
+<text x="30.8" y="745.3" fill="#c8ccd4" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=2;i=1013  changed to  28.417</text>
+<text x="30.8" y="763.3" fill="#c8ccd4" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=2;i=1016  changed to  37.075</text>
+<text x="30.8" y="781.3" fill="#c8ccd4" textLength="394.8" lengthAdjust="spacingAndGlyphs" font-weight="700">value  FlueGasO2 ns=2;i=1019  changed to  3.283</text>
 <text x="30.8" y="817.3" fill="#56b6c2" font-weight="700">e</text>
 <text x="39.2" y="817.3" fill="#c8ccd4" textLength="84.0" lengthAdjust="spacingAndGlyphs" font-weight="700">:Endpoints</text>
 <text x="156.8" y="817.3" fill="#56b6c2">?</text>
