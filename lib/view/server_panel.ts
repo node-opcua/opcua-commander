@@ -12,27 +12,26 @@
 import blessed from "blessed";
 import { NodeId, resolveNodeId, ServerState, VariableIds } from "node-opcua-client";
 import type { ClientStatistics } from "../model/model.js";
-import type { ServerSnapshot, ServerVariable } from "../model/server_info.js";
-import { formatSize, rangeGauge, truncate } from "../model/value_format.js";
+import type { ServerSnapshot, ServerVariable, SessionsDiagnostics } from "../model/server_info.js";
+import { formatSize, rangeGauge } from "../model/value_format.js";
+import { columnsFor, Detail, layoutServerPanel, PanelField, PanelLayout, PanelSection, splitInOrder } from "./panel_layout.js";
 
-export type Detail = 1 | 2 | 3;
+import {
+  DERIVED_LEGEND,
+  limitsPage,
+  PageRef,
+  pageNeedsSessions,
+  PageView,
+  profilesPage,
+  rejectedPage,
+  sessionPage,
+  sessionsPage,
+  subscriptionPage,
+  subscriptionsPage,
+} from "./server_pages.js";
 
-export interface PanelField {
-  label: string;
-  /** plain text (no tags) */
-  value: string;
-  /** the least detail level that shows it: 1 key figures, 2 normal, 3 everything */
-  level: Detail;
-  color?: string;
-  /** the variable behind it, for Enter (go to it in the tree) */
-  nodeId?: NodeId;
-}
-
-export interface PanelSection {
-  title: string;
-  level: Detail;
-  fields: PanelField[];
-}
+export { columnsFor, layoutServerPanel, splitInOrder };
+export type { Detail, PanelField, PanelLayout, PanelSection };
 
 export interface ServerPanelData {
   snapshot: ServerSnapshot;
@@ -44,7 +43,7 @@ export interface ServerPanelData {
   now?: Date;
 }
 
-const nodeId = (name: keyof typeof VariableIds) => (VariableIds[name] !== undefined ? resolveNodeId(VariableIds[name]) : undefined);
+const nodeId = (name: keyof typeof VariableIds): NodeId | undefined => (VariableIds[name] !== undefined ? resolveNodeId(VariableIds[name]) : undefined);
 
 /** 125000000 → "125 000 000" */
 export function groupDigits(value: number): string {
@@ -92,176 +91,188 @@ export function profileName(uri: string): string {
   return path || uri;
 }
 
-/** the sections of the panel, from what the server returned */
+/**
+ * The overview, in the OPC UA names (Part 5): ServerStatus, BuildInfo,
+ * ServerDiagnosticsSummary, ServerCapabilities, OperationLimits. A label in
+ * parentheses, like "(Uptime)", is worked out by opcua-commander: it is not an
+ * OPC UA field.
+ */
 export function serverPanelSections(data: ServerPanelData): PanelSection[] {
   const v = { ...data.snapshot.values, ...data.live } as Record<string, any>;
   const now = data.now ?? new Date();
   const sections: PanelSection[] = [];
   const status = v.status;
+  const id = (name: keyof typeof VariableIds) => nodeId(name);
 
-  // STATUS
+  // ServerStatus, and the Server object's ServiceLevel, Auditing, ServerRedundancy
   const statusFields: PanelField[] = [];
   if (status) {
     const stateName = typeof status.state === "number" ? (ServerState as any)[status.state] ?? String(status.state) : String(status.state);
-    statusFields.push({ label: "State", value: stateName, level: 1, color: stateName === "Running" ? "green" : "red", nodeId: nodeId("Server_ServerStatus_State") });
+    statusFields.push({ label: "State", value: stateName, level: 1, color: stateName === "Running" ? "green" : "red", nodeId: id("Server_ServerStatus_State") });
   }
   if (typeof v.serviceLevel === "number") {
     const sl = serviceLevelText(v.serviceLevel);
-    statusFields.push({ label: "Service level", value: `${v.serviceLevel} ${rangeGauge(v.serviceLevel, 0, 255, 8)} ${sl.text}`, level: 1, color: sl.color, nodeId: nodeId("Server_ServiceLevel") });
+    statusFields.push({ label: "ServiceLevel", value: `${v.serviceLevel} ${rangeGauge(v.serviceLevel, 0, 255, 8)} ${sl.text}`, level: 1, color: sl.color, nodeId: id("Server_ServiceLevel") });
   }
   if (status?.startTime instanceof Date && status.startTime.getTime() > 0) {
     const serverNow: Date = status.currentTime instanceof Date ? status.currentTime : now;
-    statusFields.push({ label: "Up", value: uptime(serverNow.getTime() - status.startTime.getTime()), level: 1, nodeId: nodeId("Server_ServerStatus_StartTime") });
-    statusFields.push({ label: "Started", value: localDateTime(status.startTime), level: 2, nodeId: nodeId("Server_ServerStatus_StartTime") });
+    statusFields.push({ label: "StartTime", value: localDateTime(status.startTime), level: 2, nodeId: id("Server_ServerStatus_StartTime") });
+    statusFields.push({ label: "(Uptime)", value: uptime(serverNow.getTime() - status.startTime.getTime()), level: 1, nodeId: id("Server_ServerStatus_StartTime") });
   }
   if (status?.currentTime instanceof Date) {
+    statusFields.push({ label: "CurrentTime", value: localDateTime(status.currentTime).slice(11), level: 1, nodeId: id("Server_ServerStatus_CurrentTime") });
     const offset = data.snapshot.clockOffsetMs;
-    const offsetText = offset === undefined ? "" : `  (${offset >= 0 ? "+" : "−"}${(Math.abs(offset) / 1000).toFixed(1)} s)`;
-    statusFields.push({
-      label: "Server clock",
-      value: localDateTime(status.currentTime).slice(11) + offsetText,
-      level: 1,
-      color: offset !== undefined && Math.abs(offset) > 2000 ? "#ff9900" : undefined,
-      nodeId: nodeId("Server_ServerStatus_CurrentTime"),
-    });
+    if (offset !== undefined) {
+      statusFields.push({
+        label: "(ClockOffset)",
+        value: `${offset >= 0 ? "+" : "−"}${(Math.abs(offset) / 1000).toFixed(1)} s`,
+        level: 1,
+        color: Math.abs(offset) > 2000 ? "#ff9900" : undefined,
+      });
+    }
   }
   if (status) {
     const seconds = status.secondsTillShutdown ?? 0;
-    const reason = status.shutdownReason?.text ?? "";
     statusFields.push({
-      label: "Shutdown",
-      value: seconds > 0 ? `in ${uptime(seconds * 1000)}${reason ? ": " + reason : ""}` : "—",
+      label: "SecondsTillShutdown",
+      value: seconds > 0 ? String(seconds) : "0",
       level: seconds > 0 ? 1 : 2,
       color: seconds > 0 ? "red" : undefined,
-      nodeId: nodeId("Server_ServerStatus_SecondsTillShutdown"),
+      nodeId: id("Server_ServerStatus_SecondsTillShutdown"),
     });
+    const reason = status.shutdownReason?.text ?? "";
+    if (reason) statusFields.push({ label: "ShutdownReason", value: reason, level: 1, color: "red", nodeId: id("Server_ServerStatus_ShutdownReason") });
   }
   if (typeof v.redundancy === "number") {
-    statusFields.push({ label: "Redundancy", value: REDUNDANCY[v.redundancy] ?? String(v.redundancy), level: 2, nodeId: nodeId("Server_ServerRedundancy_RedundancySupport") });
+    statusFields.push({ label: "RedundancySupport", value: REDUNDANCY[v.redundancy] ?? String(v.redundancy), level: 2, nodeId: id("Server_ServerRedundancy_RedundancySupport") });
   }
   if (typeof v.auditing === "boolean") {
-    statusFields.push({ label: "Auditing", value: v.auditing ? "on" : "off", level: 2, nodeId: nodeId("Server_Auditing") });
+    statusFields.push({ label: "Auditing", value: String(v.auditing), level: 2, nodeId: id("Server_Auditing") });
   }
-  sections.push({ title: "Status", level: 1, fields: statusFields });
+  sections.push({ title: "ServerStatus", level: 1, fields: statusFields });
 
-  // SESSIONS & SUBSCRIPTIONS
+  // ServerDiagnosticsSummary
   const diag = v.diagnostics;
-  const sessionFields: PanelField[] = [];
+  const summaryFields: PanelField[] = [];
   const summary = (name: string) => nodeId(`Server_ServerDiagnostics_ServerDiagnosticsSummary_${name}` as keyof typeof VariableIds);
+  const toSessions: PageRef = { kind: "sessions" };
+  const toSubscriptions: PageRef = { kind: "subscriptions" };
+  const toRejected: PageRef = { kind: "rejected" };
   if (v.diagnosticsEnabled === false) {
-    sessionFields.push({ label: "Diagnostics", value: "turned off on the server", level: 1, color: "#ff9900", nodeId: nodeId("Server_ServerDiagnostics_EnabledFlag") });
+    summaryFields.push({ label: "EnabledFlag", value: "false (the server keeps no diagnostics)", level: 1, color: "#ff9900", nodeId: id("Server_ServerDiagnostics_EnabledFlag") });
   } else if (diag) {
     const rise = (key: string, value: number) => (data.baseline && value > (data.baseline[key] ?? value) ? " ▲" : "");
     const of = (current: number, max: unknown) => (typeof max === "number" && max > 0 ? `${current} of ${groupDigits(max)}` : String(current));
-    sessionFields.push({ label: "Sessions", value: of(diag.currentSessionCount, v.maxSessions), level: 1, nodeId: summary("CurrentSessionCount") });
-    sessionFields.push({
-      label: "  total",
-      value: `${diag.cumulatedSessionCount} · timed out ${diag.sessionTimeoutCount} · aborted ${diag.sessionAbortCount}`,
-      level: 2,
-      nodeId: summary("CumulatedSessionCount"),
-    });
-    sessionFields.push({ label: "Subscriptions", value: of(diag.currentSubscriptionCount, v.maxSubscriptions), level: 1, nodeId: summary("CurrentSubscriptionCount") });
-    sessionFields.push({ label: "  total", value: String(diag.cumulatedSubscriptionCount), level: 2, nodeId: summary("CumulatedSubscriptionCount") });
-    const requestsRise = rise("rejectedRequestsCount", diag.rejectedRequestsCount);
-    sessionFields.push({
-      label: "Rejected req.",
-      value: `${diag.rejectedRequestsCount}${requestsRise}`,
+    const counter = (label: string, key: string, level: Detail, drill?: PageRef, riseColor?: string): PanelField => {
+      const value = Number(diag[key] ?? 0);
+      const up = riseColor ? rise(key, value) : "";
+      return { label, value: `${value}${up}`, level: up ? 1 : level, color: up ? riseColor : undefined, nodeId: summary(label), drill };
+    };
+    summaryFields.push({ label: "CurrentSessionCount", value: of(diag.currentSessionCount, v.maxSessions), level: 1, nodeId: summary("CurrentSessionCount"), drill: toSessions });
+    summaryFields.push(counter("CumulatedSessionCount", "cumulatedSessionCount", 2, toSessions));
+    summaryFields.push(counter("SessionTimeoutCount", "sessionTimeoutCount", 2));
+    summaryFields.push(counter("SessionAbortCount", "sessionAbortCount", 2));
+    summaryFields.push({
+      label: "CurrentSubscriptionCount",
+      value: of(diag.currentSubscriptionCount, v.maxSubscriptions),
       level: 1,
-      color: requestsRise ? "yellow" : undefined,
-      nodeId: summary("RejectedRequestsCount"),
+      nodeId: summary("CurrentSubscriptionCount"),
+      drill: toSubscriptions,
     });
-    const securityRise = rise("securityRejectedRequestsCount", diag.securityRejectedRequestsCount);
-    sessionFields.push({
-      label: "  security",
-      value: `${diag.securityRejectedRequestsCount}${securityRise}`,
-      level: securityRise ? 1 : 2,
-      color: securityRise ? "red" : undefined,
-      nodeId: summary("SecurityRejectedRequestsCount"),
-    });
-    const sessionsRise = rise("rejectedSessionCount", diag.rejectedSessionCount) || rise("securityRejectedSessionCount", diag.securityRejectedSessionCount);
-    sessionFields.push({
-      label: "Rejected sess.",
-      value: `${diag.rejectedSessionCount} · security ${diag.securityRejectedSessionCount}${sessionsRise}`,
-      level: sessionsRise ? 1 : 2,
-      color: sessionsRise ? "yellow" : undefined,
-      nodeId: summary("RejectedSessionCount"),
-    });
-    sessionFields.push({ label: "Views", value: String(diag.serverViewCount), level: 3, nodeId: summary("ServerViewCount") });
-    sessionFields.push({ label: "Publ. intervals", value: String(diag.publishingIntervalCount), level: 3, nodeId: summary("PublishingIntervalCount") });
+    summaryFields.push(counter("CumulatedSubscriptionCount", "cumulatedSubscriptionCount", 2, toSubscriptions));
+    summaryFields.push(counter("PublishingIntervalCount", "publishingIntervalCount", 3));
+    summaryFields.push(counter("RejectedRequestsCount", "rejectedRequestsCount", 1, toRejected, "yellow"));
+    summaryFields.push(counter("SecurityRejectedRequestsCount", "securityRejectedRequestsCount", 2, toRejected, "red"));
+    summaryFields.push(counter("RejectedSessionCount", "rejectedSessionCount", 2, toRejected, "yellow"));
+    summaryFields.push(counter("SecurityRejectedSessionCount", "securityRejectedSessionCount", 2, toRejected, "red"));
+    summaryFields.push(counter("ServerViewCount", "serverViewCount", 3));
   }
-  if (sessionFields.length) sections.push({ title: "Sessions & subscriptions", level: 1, fields: sessionFields });
+  if (summaryFields.length) sections.push({ title: "ServerDiagnosticsSummary", level: 1, fields: summaryFields });
 
-  // THIS CLIENT
+  // this client: not an OPC UA object
   const c = data.client;
+  const ours: PageRef | undefined = c.sessionId ? { kind: "session", sessionId: c.sessionId } : undefined;
   const clientFields: PanelField[] = [
-    { label: "As", value: c.user, level: 1 },
-    { label: "Round-trip", value: `${data.snapshot.roundTripMs} ms (${localDateTime(data.snapshot.readAt).slice(11)})`, level: 1 },
-    { label: "Monitored", value: `${groupDigits(c.monitoredItems)} items`, level: 1 },
-    { label: "Reconnections", value: String(c.reconnectionCount), level: 1, color: c.reconnectionCount > 0 ? "yellow" : undefined },
+    { label: "(User)", value: c.user, level: 1, drill: ours },
+    { label: "(RoundTrip)", value: `${data.snapshot.roundTripMs} ms at ${localDateTime(data.snapshot.readAt).slice(11)}`, level: 1 },
+    { label: "(MonitoredItems)", value: groupDigits(c.monitoredItems), level: 1 },
+    { label: "(Reconnections)", value: String(c.reconnectionCount), level: 1, color: c.reconnectionCount > 0 ? "yellow" : undefined },
   ];
   if (c.sessionId) {
-    clientFields.push({ label: "Session", value: c.sessionId, level: 2 });
-    if (c.sessionTimeoutMs) clientFields.push({ label: "  timeout", value: uptime(c.sessionTimeoutMs), level: 2 });
+    clientFields.push({ label: "SessionId", value: c.sessionId, level: 2, drill: ours });
+    if (c.sessionTimeoutMs) clientFields.push({ label: "ActualSessionTimeout", value: `${c.sessionTimeoutMs} ms`, level: 2 });
   }
-  clientFields.push({ label: "Requests", value: groupDigits(c.transactionCount), level: 2 });
-  clientFields.push({ label: "  bytes", value: `sent ${formatSize(c.sentBytes)} · recv ${formatSize(c.receivedBytes)}`, level: 2 });
-  clientFields.push({ label: "Token renewals", value: String(c.tokenRenewalCount), level: 3 });
-  sections.push({ title: "This client", level: 1, fields: clientFields });
+  clientFields.push({ label: "(Requests)", value: groupDigits(c.transactionCount), level: 2 });
+  clientFields.push({ label: "(Bytes)", value: `sent ${formatSize(c.sentBytes)} · received ${formatSize(c.receivedBytes)}`, level: 2 });
+  clientFields.push({ label: "(TokenRenewals)", value: String(c.tokenRenewalCount), level: 3 });
+  sections.push({ title: "(This client)", level: 1, fields: clientFields });
 
-  // LIMITS
-  const limits: [string, ServerVariable, Detail, keyof typeof VariableIds][] = [
-    ["Max sessions", "maxSessions", 2, "Server_ServerCapabilities_MaxSessions"],
-    ["Max subscr.", "maxSubscriptions", 2, "Server_ServerCapabilities_MaxSubscriptions"],
-    ["Max mon. items", "maxMonitoredItems", 2, "Server_ServerCapabilities_MaxMonitoredItems"],
-    ["Subscr./session", "maxSubscriptionsPerSession", 3, "Server_ServerCapabilities_MaxSubscriptionsPerSession"],
-    ["Nodes per read", "maxNodesPerRead", 2, "Server_ServerCapabilities_OperationLimits_MaxNodesPerRead"],
-    ["Nodes per write", "maxNodesPerWrite", 3, "Server_ServerCapabilities_OperationLimits_MaxNodesPerWrite"],
-    ["Nodes per browse", "maxNodesPerBrowse", 2, "Server_ServerCapabilities_OperationLimits_MaxNodesPerBrowse"],
-    ["Methods per call", "maxNodesPerMethodCall", 3, "Server_ServerCapabilities_OperationLimits_MaxNodesPerMethodCall"],
-    ["Paths per transl.", "maxNodesPerTranslate", 3, "Server_ServerCapabilities_OperationLimits_MaxNodesPerTranslateBrowsePathsToNodeIds"],
-    ["Mon. items/call", "maxMonitoredItemsPerCall", 2, "Server_ServerCapabilities_OperationLimits_MaxMonitoredItemsPerCall"],
-    ["Browse cont. pts", "maxBrowseContinuationPoints", 3, "Server_ServerCapabilities_MaxBrowseContinuationPoints"],
-    ["Max array length", "maxArrayLength", 3, "Server_ServerCapabilities_MaxArrayLength"],
-    ["Max string length", "maxStringLength", 3, "Server_ServerCapabilities_MaxStringLength"],
-    ["Max bytestring", "maxByteStringLength", 3, "Server_ServerCapabilities_MaxByteStringLength"],
+  // ServerCapabilities
+  const toLimits: PageRef = { kind: "limits" };
+  const capabilities: [ServerVariable, Detail, keyof typeof VariableIds][] = [
+    ["maxSessions", 2, "Server_ServerCapabilities_MaxSessions"],
+    ["maxSubscriptions", 2, "Server_ServerCapabilities_MaxSubscriptions"],
+    ["maxMonitoredItems", 2, "Server_ServerCapabilities_MaxMonitoredItems"],
+    ["maxSubscriptionsPerSession", 3, "Server_ServerCapabilities_MaxSubscriptionsPerSession"],
+    ["maxBrowseContinuationPoints", 3, "Server_ServerCapabilities_MaxBrowseContinuationPoints"],
+    ["maxArrayLength", 3, "Server_ServerCapabilities_MaxArrayLength"],
+    ["maxStringLength", 3, "Server_ServerCapabilities_MaxStringLength"],
+    ["maxByteStringLength", 3, "Server_ServerCapabilities_MaxByteStringLength"],
   ];
-  const limitFields: PanelField[] = [];
-  if (typeof v.minSampleRate === "number") {
-    limitFields.push({ label: "Min sample rate", value: `${v.minSampleRate} ms`, level: 2, nodeId: nodeId("Server_ServerCapabilities_MinSupportedSampleRate") });
-  }
-  for (const [label, name, level, id] of limits) {
+  const limitField = (name: ServerVariable, level: Detail, variable: keyof typeof VariableIds): PanelField | undefined => {
     const text = limit(v[name]);
-    if (text !== undefined) limitFields.push({ label, value: text, level, nodeId: nodeId(id), color: text === "no limit" ? "gray" : undefined });
+    if (text === undefined) return undefined;
+    return { label: String(variable).split("_").pop()!, value: text, level, nodeId: id(variable), color: text === "no limit" ? "gray" : undefined, drill: toLimits };
+  };
+  const capabilityFields: PanelField[] = [];
+  if (typeof v.minSampleRate === "number") {
+    capabilityFields.push({ label: "MinSupportedSampleRate", value: `${v.minSampleRate} ms`, level: 2, nodeId: id("Server_ServerCapabilities_MinSupportedSampleRate"), drill: toLimits });
   }
-  if (limitFields.length) sections.push({ title: "Limits", level: 2, fields: limitFields });
-
-  // BUILD
-  const build = status?.buildInfo;
-  if (build) {
-    const buildId = nodeId("Server_ServerStatus_BuildInfo");
-    const version = [build.softwareVersion, build.buildNumber ? `(build ${build.buildNumber})` : ""].filter(Boolean).join(" ");
-    const buildFields: PanelField[] = [
-      { label: "Product", value: `${build.productName ?? ""} ${version}`.trim(), level: 2, nodeId: buildId },
-      { label: "Manufacturer", value: build.manufacturerName ?? "", level: 2, nodeId: buildId },
-      { label: "Product URI", value: build.productUri ?? "", level: 3, nodeId: buildId },
-    ];
-    if (build.buildDate instanceof Date && build.buildDate.getTime() > 0) {
-      buildFields.push({ label: "Built", value: build.buildDate.toISOString().slice(0, 10), level: 3, nodeId: buildId });
-    }
-    sections.push({ title: "Build", level: 2, fields: buildFields });
+  for (const [name, level, variable] of capabilities) {
+    const field = limitField(name, level, variable);
+    if (field) capabilityFields.push(field);
   }
-
-  // PROFILES & LOCALES
   const profiles: string[] = Array.isArray(v.profiles) ? v.profiles : v.profiles ? Array.from(v.profiles) : [];
   const locales: string[] = Array.isArray(v.locales) ? v.locales : v.locales ? Array.from(v.locales) : [];
-  if (profiles.length || locales.length) {
-    const profileId = nodeId("Server_ServerCapabilities_ServerProfileArray");
-    const fields: PanelField[] = [
-      { label: "Profiles", value: String(profiles.length), level: 2, nodeId: profileId },
-      ...profiles.map((p) => ({ label: "", value: profileName(p), level: 3 as Detail, nodeId: profileId })),
-      { label: "Locales", value: locales.join(" · ") || "—", level: 2, nodeId: nodeId("Server_ServerCapabilities_LocaleIdArray") },
+  if (profiles.length) {
+    capabilityFields.push({ label: "ServerProfileArray", value: `${profiles.length} profiles`, level: 2, nodeId: id("Server_ServerCapabilities_ServerProfileArray"), drill: { kind: "profiles" } });
+    profiles.forEach((p) => capabilityFields.push({ label: "", value: profileName(p), level: 3, nodeId: id("Server_ServerCapabilities_ServerProfileArray"), drill: { kind: "profiles" } }));
+  }
+  if (locales.length) {
+    capabilityFields.push({ label: "LocaleIdArray", value: locales.join(" · "), level: 2, nodeId: id("Server_ServerCapabilities_LocaleIdArray") });
+  }
+  if (capabilityFields.length) sections.push({ title: "ServerCapabilities", level: 2, fields: capabilityFields });
+
+  // OperationLimits
+  const operations: [ServerVariable, Detail, keyof typeof VariableIds][] = [
+    ["maxNodesPerRead", 2, "Server_ServerCapabilities_OperationLimits_MaxNodesPerRead"],
+    ["maxNodesPerWrite", 3, "Server_ServerCapabilities_OperationLimits_MaxNodesPerWrite"],
+    ["maxNodesPerBrowse", 2, "Server_ServerCapabilities_OperationLimits_MaxNodesPerBrowse"],
+    ["maxNodesPerMethodCall", 3, "Server_ServerCapabilities_OperationLimits_MaxNodesPerMethodCall"],
+    ["maxNodesPerTranslate", 3, "Server_ServerCapabilities_OperationLimits_MaxNodesPerTranslateBrowsePathsToNodeIds"],
+    ["maxMonitoredItemsPerCall", 2, "Server_ServerCapabilities_OperationLimits_MaxMonitoredItemsPerCall"],
+  ];
+  const operationFields = operations.map(([n, l, variable]) => limitField(n, l, variable)).filter((f): f is PanelField => !!f);
+  if (operationFields.length) sections.push({ title: "OperationLimits", level: 2, fields: operationFields });
+
+  // BuildInfo
+  const build = status?.buildInfo;
+  if (build) {
+    const buildField = (label: string, value: unknown, level: Detail): PanelField => ({
+      label,
+      value: String(value ?? ""),
+      level,
+      nodeId: id(`Server_ServerStatus_BuildInfo_${label}` as keyof typeof VariableIds) ?? id("Server_ServerStatus_BuildInfo"),
+    });
+    const buildFields: PanelField[] = [
+      buildField("ProductName", build.productName, 2),
+      buildField("SoftwareVersion", build.softwareVersion, 2),
+      buildField("BuildNumber", build.buildNumber, 3),
+      buildField("ManufacturerName", build.manufacturerName, 2),
+      buildField("ProductUri", build.productUri, 3),
     ];
-    sections.push({ title: "Profiles & locales", level: 2, fields });
+    if (build.buildDate instanceof Date && build.buildDate.getTime() > 0) buildFields.push(buildField("BuildDate", build.buildDate.toISOString().slice(0, 10), 3));
+    sections.push({ title: "BuildInfo", level: 2, fields: buildFields });
   }
   return sections;
 }
@@ -274,102 +285,33 @@ export function diagnosticsBaseline(snapshot: ServerSnapshot): Record<string, nu
   return Object.fromEntries(keys.map((k) => [k, Number(diag[k] ?? 0)]));
 }
 
-/** 1, 2 or 3 columns from the inner width */
-export function columnsFor(width: number): number {
-  return width >= 140 ? 3 : width >= 90 ? 2 : 1;
-}
-
-export interface PanelLayout {
-  lines: string[];
-  /** the fields that can be selected (they have a variable behind them), in reading order */
-  selectable: { field: PanelField; line: number }[];
-  /** fields hidden by the detail level */
-  hidden: number;
-}
-
-/**
- * Lay the sections out for an inner width and a detail level: sections fill
- * the columns in order, each column about as tall as the others.
- */
-export function layoutServerPanel(sections: PanelSection[], width: number, detail: Detail, selected = -1): PanelLayout {
-  const columns = columnsFor(width);
-  let hidden = 0;
-  const visible = sections
-    .filter((s) => s.level <= detail || (hidden += s.fields.length, false))
-    .map((s) => ({ ...s, fields: s.fields.filter((f) => f.level <= detail || (hidden++, false)) }))
-    .filter((s) => s.fields.length > 0);
-
-  // share the sections between the columns, in order, so that the tallest column is as short as can be
-  const heights = visible.map((s) => s.fields.length + 2);
-  const columnSections = splitInOrder(visible, heights, columns);
-
-  const columnWidth = Math.floor((width - (columns - 1) * 3) / columns);
-  type Cell = { text: string; field?: PanelField };
-  const columnCells: Cell[][] = columnSections.map((secs) => {
-    const labelWidth = Math.min(17, Math.max(0, ...secs.flatMap((s) => s.fields.map((f) => f.label.length))));
-    const cells: Cell[] = [];
-    secs.forEach((section, i) => {
-      if (i > 0) cells.push({ text: "" });
-      cells.push({ text: `{bold}{cyan-fg}${blessed.escape(section.title.toUpperCase())}{/cyan-fg}{/bold}` });
-      for (const field of section.fields) cells.push({ text: "", field });
-    });
-    return cells.map((cell) => {
-      if (!cell.field) return cell;
-      const f = cell.field;
-      const label = (f.label.length > labelWidth ? truncate(f.label, labelWidth) : f.label).padEnd(labelWidth);
-      const value = truncate(f.value, Math.max(4, columnWidth - labelWidth - 1));
-      const painted = f.color ? `{${f.color}-fg}${blessed.escape(value)}{/${f.color}-fg}` : blessed.escape(value);
-      return { text: `{gray-fg}${blessed.escape(label)}{/gray-fg} ${painted}`, field: f };
-    });
-  });
-
-  // reading order: column by column
-  const selectable: PanelLayout["selectable"] = [];
-  columnCells.forEach((cells) => cells.forEach((cell, line) => cell.field?.nodeId && selectable.push({ field: cell.field, line })));
-  const selectedField = selectable[selected]?.field;
-
-  const rows = Math.max(0, ...columnCells.map((c) => c.length));
-  const lines: string[] = [];
-  for (let line = 0; line < rows; line++) {
-    const parts = columnCells.map((cells) => {
-      const cell = cells[line];
-      if (!cell) return " ".repeat(columnWidth);
-      const visibleLength = [...cell.text.replace(/\{[^}]*\}/g, "")].length;
-      const text = cell.field && cell.field === selectedField ? `{inverse}${cell.text}{/inverse}` : cell.text;
-      return text + " ".repeat(Math.max(0, columnWidth - visibleLength));
-    });
-    lines.push(parts.join(" {gray-fg}│{/gray-fg} ").replace(/\s+$/, ""));
-  }
-  return { lines, selectable, hidden };
-}
-
-/** cut `items` (in order) into at most `parts` runs whose largest total height is the smallest */
-export function splitInOrder<T>(items: T[], heights: number[], parts: number): T[][] {
-  if (items.length === 0) return [[]];
-  let best: { cuts: number[]; worst: number } | undefined;
-  const sum = (from: number, to: number) => heights.slice(from, to).reduce((a, b) => a + b, 0);
-  const tryCuts = (cuts: number[]) => {
-    const bounds = [0, ...cuts, items.length];
-    const worst = Math.max(...bounds.slice(1).map((end, i) => sum(bounds[i], end)));
-    // on a tie, the split with more columns wins
-    if (!best || worst < best.worst || (worst === best.worst && cuts.length > best.cuts.length)) best = { cuts, worst };
-  };
-  const search = (start: number, cuts: number[]) => {
-    tryCuts(cuts);
-    if (cuts.length >= parts - 1) return;
-    for (let cut = start + 1; cut < items.length; cut++) search(cut, [...cuts, cut]);
-  };
-  search(0, []);
-  const bounds = [0, ...best!.cuts, items.length];
-  return bounds.slice(1).map((end, i) => items.slice(bounds[i], end));
-}
-
 export interface ServerPanelSource {
   readServerSnapshot(): Promise<ServerSnapshot | undefined>;
   watchServer(onChange: (name: ServerVariable, value: any) => void): Promise<() => Promise<void>>;
   clientStatistics(): ClientStatistics;
+  readSessionsDiagnostics(): Promise<SessionsDiagnostics | undefined>;
+  readAllLimits(): Promise<{ name: string; value: number; nodeId: NodeId }[]>;
 }
 
+export type PanelMode = "popup" | "docked";
+
+interface PageState {
+  page: PageRef;
+  selected: number;
+}
+
+/** how often the session and subscription pages read the diagnostics again */
+export const SESSIONS_REFRESH_MS = 1000;
+
+const pageKey = (page: PageRef) => JSON.stringify(page);
+
+/**
+ * The server view: a popup by default ([s]); [d] docks it over the
+ * Attributes / References area, where it joins the Tab cycle. Enter opens
+ * the page behind a line marked ▸ (the sessions, a session, the
+ * subscriptions, a subscription, rejections, limits, profiles), Backspace
+ * goes back, [g] goes to the node behind a line in the tree.
+ */
 export class ServerPanel {
   private box?: blessed.Widgets.BoxElement;
   private previousFocus?: blessed.Widgets.BlessedElement;
@@ -379,14 +321,22 @@ export class ServerPanel {
   private stopWatching?: () => Promise<void>;
   /** +1 / -1 from the detail the width gives, set with [+] / [-] */
   private detailShift = 0;
-  private selected = 0;
-  private layout?: PanelLayout;
+  private stack: PageState[] = [{ page: { kind: "overview" }, selected: 0 }];
+  private items: PageView["items"] = [];
+  private lines: string[] = [];
   private renderTimer?: NodeJS.Timeout;
+  private sessionsTimer?: NodeJS.Timeout;
+  private sessionsReading = false;
+  private sessions?: SessionsDiagnostics;
+  private previousSessions?: SessionsDiagnostics;
+  private limits?: { name: string; value: number; nodeId: NodeId }[];
+  /** popup or docked: kept for the next time the view opens */
+  public mode: PanelMode = "popup";
 
   constructor(
     private screen: blessed.Widgets.Screen,
-    private parent: blessed.Widgets.Node,
-    private position: { top: number | string; left: number | string; width: number | string; height: number | string },
+    private dockParent: blessed.Widgets.Node,
+    private dockPosition: { top: number | string; left: number | string; width: number | string; height: number | string },
     private source: ServerPanelSource,
     private goTo: (nodeId: NodeId) => void
   ) {}
@@ -395,7 +345,17 @@ export class ServerPanel {
     return !!this.box;
   }
 
-  /** the detail level now shown */
+  /** the docked panel, for the Tab cycle (undefined when closed or a popup) */
+  public get dockedElement(): blessed.Widgets.BoxElement | undefined {
+    return this.mode === "docked" ? this.box : undefined;
+  }
+
+  /** the page shown */
+  public get page(): PageRef {
+    return this.stack[this.stack.length - 1].page;
+  }
+
+  /** the detail level of the overview */
   public get detail(): Detail {
     const width = this.innerWidth();
     return Math.min(3, Math.max(1, columnsFor(width) + this.detailShift)) as Detail;
@@ -409,26 +369,9 @@ export class ServerPanel {
   public async open(): Promise<void> {
     if (this.box) return;
     this.previousFocus = this.screen.focused as blessed.Widgets.BlessedElement;
-    this.box = blessed.box({
-      parent: this.parent,
-      ...this.position,
-      border: "line",
-      tags: true,
-      scrollable: true,
-      alwaysScroll: true,
-      keys: false,
-      mouse: true,
-      scrollbar: { ch: " ", track: { bg: "cyan" }, style: { inverse: true } } as any,
-      label: " {bold}{cyan-fg}Server{/cyan-fg}{/bold} ",
-      style: { border: { fg: "cyan" }, focus: { border: { fg: "yellow" } } } as any,
-      content: " reading the server status…",
-    });
-    const box = this.box;
-    box.on("keypress", (ch: string, key: blessed.Widgets.Events.IKeyEventArg) => this.onKey(ch, key));
-    box.on("resize", () => this.render());
-    box.focus();
-    this.screen.render();
-
+    this.stack = [{ page: { kind: "overview" }, selected: 0 }];
+    this.createBox();
+    const box = this.box!;
     await this.reread();
     if (this.box !== box) return; // closed while reading
     try {
@@ -437,7 +380,7 @@ export class ServerPanel {
         this.scheduleRender();
       });
     } catch (err) {
-      console.log("server panel: cannot follow the server status:", (err as Error).message);
+      console.log("server view: cannot follow the server status:", (err as Error).message);
     }
     if (this.box !== box) await this.stopWatching?.();
   }
@@ -446,17 +389,38 @@ export class ServerPanel {
     if (!this.box) return;
     clearTimeout(this.renderTimer);
     this.renderTimer = undefined;
+    this.stopSessionsRefresh();
     const stop = this.stopWatching;
     this.stopWatching = undefined;
-    this.box.destroy();
-    this.box = undefined;
-    this.layout = undefined;
+    this.destroyBox();
     this.previousFocus?.focus();
     this.screen.render();
     await stop?.();
   }
 
-  /** read the whole snapshot again ([R]); the rise markers keep the counts from when the panel opened */
+  /** [d]: popup ⇄ docked, on the same page */
+  public toggleDock(): void {
+    this.mode = this.mode === "popup" ? "docked" : "popup";
+    if (!this.box) return;
+    this.destroyBox();
+    this.createBox();
+    this.render();
+  }
+
+  /** open a page on top of the current one (Enter on a ▸ line) */
+  public async openPage(page: PageRef): Promise<void> {
+    this.stack.push({ page, selected: 0 });
+    await this.pageChanged();
+  }
+
+  /** back to the previous page (Backspace) */
+  public async back(): Promise<void> {
+    if (this.stack.length <= 1) return;
+    this.stack.pop();
+    await this.pageChanged();
+  }
+
+  /** read the whole snapshot again ([R]); the ▲ marks keep comparing with when the view opened */
   public async reread(): Promise<void> {
     try {
       const snapshot = await this.source.readServerSnapshot();
@@ -473,12 +437,86 @@ export class ServerPanel {
       this.screen.render();
       return;
     }
+    if (pageNeedsSessions(this.page)) await this.readSessions();
+    if (this.page.kind === "limits") this.limits = await this.source.readAllLimits().catch(() => []);
     this.render();
   }
 
-  /** the text of the panel, without tags: for tests */
+  /** the text of the view, without tags: for tests */
   public get text(): string {
-    return (this.layout?.lines ?? []).map((l) => l.replace(/\{[^}]*\}/g, "")).join("\n");
+    return this.lines.map((l) => l.replace(/\{[^}]*\}/g, "")).join("\n");
+  }
+
+  private createBox(): void {
+    const popup = this.mode === "popup";
+    this.box = blessed.box({
+      parent: popup ? this.screen : this.dockParent,
+      ...(popup ? { top: "center", left: "center", width: "94%", height: "90%" } : this.dockPosition),
+      border: "line",
+      tags: true,
+      scrollable: true,
+      alwaysScroll: true,
+      keys: false,
+      mouse: true,
+      scrollbar: { ch: " ", track: { bg: "cyan" }, style: { inverse: true } } as any,
+      label: " {bold}{cyan-fg}Server{/cyan-fg}{/bold} ",
+      style: { border: { fg: "cyan" }, focus: { border: { fg: "yellow" } }, ...(popup ? { bg: "black" } : {}) } as any,
+      content: " reading the server status…",
+    });
+    const box = this.box;
+    box.on("keypress", (ch: string, key: blessed.Widgets.Events.IKeyEventArg) => this.onKey(ch, key));
+    box.on("resize", () => this.render());
+    // a popup reads every key: the menu shortcuts must not act behind it
+    if (popup) this.screen.grabKeys = true;
+    box.focus();
+    this.screen.render();
+  }
+
+  private destroyBox(): void {
+    if (!this.box) return;
+    if (this.mode === "popup" || this.screen.grabKeys) this.screen.grabKeys = false;
+    this.box.destroy();
+    this.box = undefined;
+  }
+
+  private async pageChanged(): Promise<void> {
+    if (pageNeedsSessions(this.page)) {
+      this.startSessionsRefresh();
+      if (!this.sessions) await this.readSessions();
+    } else {
+      this.stopSessionsRefresh();
+    }
+    if (this.page.kind === "limits" && !this.limits) this.limits = await this.source.readAllLimits().catch(() => []);
+    this.box?.scrollTo(0);
+    this.render();
+  }
+
+  private startSessionsRefresh(): void {
+    if (this.sessionsTimer) return;
+    this.sessionsTimer = setInterval(() => void this.readSessions().then(() => this.render()), SESSIONS_REFRESH_MS);
+    this.sessionsTimer.unref?.();
+  }
+
+  private stopSessionsRefresh(): void {
+    clearInterval(this.sessionsTimer);
+    this.sessionsTimer = undefined;
+  }
+
+  private async readSessions(): Promise<void> {
+    if (this.sessionsReading) return;
+    this.sessionsReading = true;
+    try {
+      const sessions = await this.source.readSessionsDiagnostics();
+      if (sessions) {
+        this.previousSessions = this.sessions;
+        this.sessions = sessions;
+      }
+    } catch (err) {
+      const status = (err as Error).message;
+      this.sessions = { sessions: { ok: false, status }, security: { ok: false, status }, subscriptions: { ok: false, status }, readAt: new Date() };
+    } finally {
+      this.sessionsReading = false;
+    }
   }
 
   private innerWidth(): number {
@@ -493,24 +531,81 @@ export class ServerPanel {
     }, 200);
   }
 
+  /** the title and lines of the page shown */
+  private buildPage(width: number, state: PageState): PageView {
+    const page = state.page;
+    const ourSessionId = this.source.clientStatistics().sessionId;
+    const fromSections = (built: { title: string; sections: PanelSection[] }, detail: Detail = 3): PageView => {
+      const layout = layoutServerPanel(built.sections, width, detail, state.selected);
+      const lines = [...layout.lines];
+      if (layout.lines.some((l) => l.includes("("))) lines.push("", DERIVED_LEGEND);
+      return { title: built.title, lines, items: layout.selectable.map(({ field, line }) => ({ line, drill: field.drill, nodeId: field.nodeId })) };
+    };
+    const waiting: PageView = { title: "…", lines: ["reading the diagnostics…"], items: [] };
+    switch (page.kind) {
+      case "overview": {
+        const sections = serverPanelSections({
+          snapshot: this.snapshot!,
+          live: this.live,
+          client: this.source.clientStatistics(),
+          baseline: this.baseline,
+        });
+        const view = fromSections({ title: "", sections }, this.detail);
+        const hidden = layoutServerPanel(sections, width, this.detail).hidden;
+        if (this.detail < 3 && hidden > 0) view.lines.push(`{gray-fg}${hidden} more fields: [+]{/gray-fg}`);
+        return view;
+      }
+      case "sessions":
+        return this.sessions ? sessionsPage(this.sessions, ourSessionId, width, state.selected) : waiting;
+      case "session":
+        return this.sessions ? fromSections(sessionPage(this.sessions, page.sessionId, ourSessionId)) : waiting;
+      case "subscriptions":
+        return this.sessions ? subscriptionsPage(this.sessions, page.sessionId, ourSessionId, width, state.selected, this.previousSessions) : waiting;
+      case "subscription":
+        return this.sessions ? fromSections(subscriptionPage(this.sessions, page.subscriptionId, this.previousSessions)) : waiting;
+      case "rejected": {
+        const summary = (this.live.diagnostics ?? this.snapshot?.values.diagnostics) as any;
+        return fromSections(rejectedPage(summary, this.sessions));
+      }
+      case "limits":
+        return this.limits ? fromSections(limitsPage(this.limits)) : waiting;
+      case "profiles": {
+        const v = this.snapshot?.values ?? {};
+        return fromSections(
+          profilesPage(Array.from((v.profiles ?? []) as string[]), Array.from((v.locales ?? []) as string[]), resolveNodeId(VariableIds.Server_ServerCapabilities_ServerProfileArray))
+        );
+      }
+    }
+  }
+
   private render(): void {
     if (!this.box || !this.snapshot) return;
-    const sections = serverPanelSections({
-      snapshot: this.snapshot,
-      live: this.live,
-      client: this.source.clientStatistics(),
-      baseline: this.baseline,
-    });
+    const state = this.stack[this.stack.length - 1];
     const width = this.innerWidth();
-    this.layout = layoutServerPanel(sections, width, this.detail, this.selected);
-    this.selected = Math.min(this.selected, Math.max(0, this.layout.selectable.length - 1));
+    let view = this.buildPage(width, state);
+    // keep the selection on the page (rows come and go)
+    if (state.selected >= view.items.length && view.items.length > 0) {
+      state.selected = view.items.length - 1;
+      view = this.buildPage(width, state);
+    }
+    this.items = view.items;
+    this.lines = view.lines;
+
     const status = this.live.status ?? this.snapshot.values.status;
     const stateName = status ? (ServerState as any)[status.state] ?? String(status.state) : "";
     const dot = stateName === "Running" ? "{green-fg}●{/green-fg}" : "{red-fg}●{/red-fg}";
-    const more = this.detail < 3 && this.layout.hidden > 0 ? ` {gray-fg}${this.layout.hidden} more [+]{/gray-fg}` : "";
-    this.box.setLabel(` {bold}{cyan-fg}Server{/cyan-fg}{/bold} ${dot} ${blessed.escape(stateName)}${more} {gray-fg}[+/-] detail  [R] re-read  [Enter] go to  [s] close{/gray-fg} `);
-    this.box.setContent(this.layout.lines.join("\n"));
-    const line = this.layout.selectable[this.selected]?.line;
+    const trail = this.stack
+      .slice(1)
+      .map((s, i) => (i === this.stack.length - 2 ? view.title : this.titleOf(s.page)))
+      .map((t) => ` › ${blessed.escape(t)}`)
+      .join("");
+    const keys =
+      this.stack.length > 1
+        ? "[Enter] open  [Backspace] back  [g] go to  [d] dock  [Esc] close"
+        : "[Enter] open  [g] go to  [+/-] detail  [R] re-read  [d] dock  [Esc] close";
+    this.box.setLabel(` {bold}{cyan-fg}Server{/cyan-fg}{/bold} ${dot} ${blessed.escape(stateName)}${trail} {gray-fg}${keys}{/gray-fg} `);
+    this.box.setContent(this.lines.join("\n"));
+    const line = this.items[state.selected]?.line;
     if (line !== undefined) {
       const height = ((this.box.height as number) || 10) - 2;
       const top = this.box.getScroll();
@@ -519,18 +614,54 @@ export class ServerPanel {
     this.screen.render();
   }
 
+  /** a short title for a page further down the breadcrumb */
+  private titleOf(page: PageRef): string {
+    switch (page.kind) {
+      case "sessions":
+        return "SessionDiagnosticsArray";
+      case "session": {
+        const s = this.sessions?.sessions.ok ? this.sessions.sessions.value.find((x) => String(x.sessionId) === page.sessionId) : undefined;
+        return s?.sessionName ? String(s.sessionName) : "SessionDiagnostics";
+      }
+      case "subscriptions":
+        return "SubscriptionDiagnosticsArray";
+      case "subscription":
+        return `SubscriptionDiagnostics ${page.subscriptionId}`;
+      case "rejected":
+        return "rejections";
+      case "limits":
+        return "ServerCapabilities";
+      case "profiles":
+        return "ServerProfileArray";
+      default:
+        return "";
+    }
+  }
+
   private onKey(ch: string, key: blessed.Widgets.Events.IKeyEventArg): void {
-    const count = this.layout?.selectable.length ?? 0;
+    const state = this.stack[this.stack.length - 1];
+    const count = this.items.length;
     switch (key.full) {
       case "escape":
         void this.close();
         return;
+      case "s":
+        // a popup holds the keys, so the menu does not see this one; docked, the menu toggles the view
+        if (this.mode === "popup") void this.close();
+        return;
+      case "backspace":
+      case "left":
+        void this.back();
+        return;
+      case "d":
+        this.toggleDock();
+        return;
       case "+":
       case "=":
-        if (this.detail < 3) this.detailShift++;
+        if (this.stack.length === 1 && this.detail < 3) this.detailShift++;
         break;
       case "-":
-        if (this.detail > 1) this.detailShift--;
+        if (this.stack.length === 1 && this.detail > 1) this.detailShift--;
         break;
       case "S-r":
       case "R":
@@ -538,25 +669,35 @@ export class ServerPanel {
         return;
       case "down":
       case "j":
-        this.selected = Math.min(count - 1, this.selected + 1);
+        state.selected = Math.min(count - 1, state.selected + 1);
         break;
       case "up":
       case "k":
-        this.selected = Math.max(0, this.selected - 1);
+        state.selected = Math.max(0, state.selected - 1);
         break;
       case "pagedown":
-        this.selected = Math.min(count - 1, this.selected + 10);
+        state.selected = Math.min(count - 1, state.selected + 10);
         break;
       case "pageup":
-        this.selected = Math.max(0, this.selected - 10);
+        state.selected = Math.max(0, state.selected - 10);
         break;
-      case "enter": {
-        // one Enter press arrives as "return" and "enter": react to "enter" only
-        const field = this.layout?.selectable[this.selected]?.field;
-        if (field?.nodeId) {
-          const target = field.nodeId;
-          void this.close().then(() => this.goTo(target));
-        }
+      case "home":
+        state.selected = 0;
+        break;
+      case "end":
+        state.selected = Math.max(0, count - 1);
+        break;
+      // one Enter press arrives as "return" and "enter": react to "enter" only
+      case "enter":
+      case "right": {
+        const item = this.items[state.selected];
+        if (item?.drill && pageKey(item.drill) !== pageKey(this.page)) void this.openPage(item.drill);
+        else if (item?.nodeId && key.full === "enter") this.goToNode(item.nodeId);
+        return;
+      }
+      case "g": {
+        const item = this.items[state.selected];
+        if (item?.nodeId) this.goToNode(item.nodeId);
         return;
       }
       default:
@@ -564,5 +705,11 @@ export class ServerPanel {
         return;
     }
     this.render();
+  }
+
+  /** the tree is behind a popup: close it first; a docked view stays */
+  private goToNode(nodeId: NodeId): void {
+    if (this.mode === "popup") void this.close().then(() => this.goTo(nodeId));
+    else this.goTo(nodeId);
   }
 }

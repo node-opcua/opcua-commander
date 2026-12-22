@@ -125,19 +125,23 @@ describe("server panel layout", () => {
 
     const narrow = layoutServerPanel(sections, 60, 1);
     const narrowText = plain(narrow.lines.join("\n"));
+    expect(narrowText).toMatch(/SERVERSTATUS/);
     expect(narrowText).toMatch(/State\s+Running/);
-    expect(narrowText).toMatch(/Up\s+17h 32m/);
-    expect(narrowText).toMatch(/Sessions\s+2 of 100/);
-    expect(narrowText).toMatch(/Server clock\s+\d\d:\d\d:\d\d\s+\(\+0\.2 s\)/);
-    expect(narrowText).not.toContain("LIMITS");
+    expect(narrowText).toMatch(/\(Uptime\)\s+17h 32m/);
+    expect(narrowText).toMatch(/CurrentSessionCount\s+2 of 100 ▸/);
+    expect(narrowText).toMatch(/CurrentTime\s+\d\d:\d\d:\d\d/);
+    expect(narrowText).toMatch(/\(ClockOffset\)\s+\+0\.2 s/);
+    expect(narrowText).not.toContain("OPERATIONLIMITS");
     expect(narrow.hidden).toBeGreaterThan(10);
 
     const wide = layoutServerPanel(sections, 150, 3);
     const wideText = plain(wide.lines.join("\n"));
     expect(wideText).toContain("│");
-    expect(wideText).toMatch(/Max mon\. items\s+no limit/);
+    expect(wideText).toMatch(/MaxMonitoredItems\s+no limit/);
+    expect(wideText).toMatch(/MaxNodesPerRead\s+1 000/);
     expect(wideText).toContain("External/Machinery/InfoModel");
-    expect(wideText).toMatch(/Locales\s+en-EN · fr-FR/);
+    expect(wideText).toMatch(/LocaleIdArray\s+en-EN · fr-FR/);
+    for (const title of ["SERVERSTATUS", "SERVERDIAGNOSTICSSUMMARY", "SERVERCAPABILITIES", "OPERATIONLIMITS", "BUILDINFO", "(THIS CLIENT)"]) expect(wideText).toContain(title);
     expect(wide.hidden).toBe(0);
 
     // the selected field is shown in inverse, and has its variable
@@ -158,15 +162,16 @@ describe("server panel layout", () => {
     });
     const lines = layoutServerPanel(alarming, 60, 1).lines.join("\n");
     expect(lines).toContain("{red-fg}Shutdown{/red-fg}");
-    expect(plain(lines)).toMatch(/Shutdown\s+in 30s: update/);
+    expect(plain(lines)).toMatch(/SecondsTillShutdown\s+30/);
+    expect(plain(lines)).toMatch(/ShutdownReason\s+update/);
     expect(lines).toContain("{yellow-fg}5 ▲{/yellow-fg}");
     expect(lines).toContain("{red-fg}1 ▲{/red-fg}"); // security rejections show at every detail level once they rise
     expect(lines).toContain("{#ff9900-fg}120");
     expect(plain(lines)).toContain("degraded");
-    expect(plain(lines)).toContain("(−5.0 s)");
+    expect(plain(lines)).toContain("−5.0 s");
 
     const off = serverPanelSections({ snapshot: snapshot({ diagnosticsEnabled: false }), live: {}, client });
-    expect(plain(layoutServerPanel(off, 60, 1).lines.join("\n"))).toMatch(/Diagnostics\s+turned off on the server/);
+    expect(plain(layoutServerPanel(off, 60, 1).lines.join("\n"))).toMatch(/EnabledFlag\s+false/);
   });
 });
 
@@ -222,29 +227,30 @@ describe("against a server", () => {
     const screen = headlessScreen(60, 40);
     const went: NodeId[] = [];
     const panel = new ServerPanel(screen, screen, { top: 0, left: 0, width: "100%", height: "100%" }, m, (n) => went.push(n));
+    panel.mode = "docked"; // the whole test screen, and Enter on a variable keeps the view open
     const key = (ch: string, name = ch) => screen.program.emit("keypress", ch, { name, full: name, sequence: ch, ctrl: false, meta: false, shift: false });
     await panel.open();
     expect(panel.detail).toBe(1);
     expect(panel.text).toMatch(/State\s+Running/);
-    expect(panel.text).toMatch(/Sessions\s+1 of 42/);
-    expect(panel.text).not.toContain("LIMITS");
-    const clock = () => panel.text.match(/Server clock\s+(\S+)/)?.[1];
+    expect(panel.text).toMatch(/CurrentSessionCount\s+1 of 42/);
+    expect(panel.text).not.toContain("OPERATIONLIMITS");
+    const clock = () => panel.text.match(/CurrentTime\s+(\S+)/)?.[1];
     const first = clock();
     await waitFor(() => clock() !== first, 4000);
     expect(clock()).not.toBe(first); // live
 
     key("+");
     expect(panel.detail).toBe(2);
-    expect(panel.text).toMatch(/Max sessions\s+42/);
+    expect(panel.text).toMatch(/MaxSessions\s+42/);
     key("-");
     key("-");
     expect(panel.detail).toBe(1);
 
     key("down", "down");
-    screen.program.input.emit("keypress", "\r", { name: "return", sequence: "\r", ctrl: false, meta: false, shift: false });
-    await waitFor(() => went.length > 0);
+    key("g");
     expect(went.map((n) => n.toString())).toEqual([resolveNodeId(VariableIds.Server_ServiceLevel).toString()]);
-    expect(panel.isOpen).toBe(false);
+    expect(panel.isOpen).toBe(true);
+    await panel.close();
     screen.destroy();
   }, 30000);
 

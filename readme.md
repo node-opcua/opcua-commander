@@ -161,14 +161,23 @@ Press **`a`** to open the Alarms panel: one row per condition, with its event ty
 * Then type a comment (optional for acknowledge and confirm) and press `Enter`. The result shows on the panel border and in the log: `✔ LevelAlarm acknowledged`, or why the server refused it (`BadConditionBranchAlreadyAcked`, `BadUserAccessDenied`, …).
 * The selection stays on the same alarm while new events arrive.
 
-### 🩻 Server Panel (New!)
-Press **`s`** to see how the server is doing, over the Attributes / References area:
-* **Status**: state, service level, uptime, server clock and its offset from this machine, shutdown, redundancy, auditing.
-* **Sessions & subscriptions**: current and maximum, totals, timeouts, rejected requests and sessions.
-* **This client**: who the session runs as, round-trip time, monitored items, reconnections, requests and bytes.
-* **Limits** (operation limits and capabilities, `no limit` for 0), **Build**, **Profiles & locales**.
+### 🩻 Server View (New!)
+Press **`s`** to see how the server is doing and **who else is connected**. Every label is the OPC UA name of the field (Part 5: `ServerStatus`, `ServerDiagnosticsSummary`, `SessionDiagnostics`, `SubscriptionDiagnostics`, `ServerCapabilities`, `OperationLimits`…), so what you read is what you find in the address space. A label in parentheses, like `(Uptime)` or `(Status)`, is worked out by opcua-commander and is not an OPC UA field.
 
-The layout follows the width: one column of key figures on a narrow terminal, two or three columns with every detail on a wide one; **`+`** / **`-`** show more or less. The status and diagnostics follow the server live (a subscription while the panel is open); **`R`** reads the rest again. What needs attention is coloured: a server that is not Running, a service level under 200, rejected requests that rise while you watch (▲), a clock more than 2 s off. **`↑`/`↓`** and **`Enter`** go to the variable behind a line in the tree, to monitor it with `m`.
+* **ServerStatus**: State, ServiceLevel, StartTime, CurrentTime and `(ClockOffset)` from this machine, SecondsTillShutdown, RedundancySupport, Auditing.
+* **ServerDiagnosticsSummary**: CurrentSessionCount, CurrentSubscriptionCount, timeouts, rejected requests and sessions (▲ when they rise while you watch).
+* **(This client)**: who the session runs as, round trip, monitored items, reconnections, requests and bytes.
+* **ServerCapabilities**, **OperationLimits** (`no limit` for 0), **BuildInfo**, **ServerProfileArray**, **LocaleIdArray**.
+
+A line marked **▸** opens a page; **`Backspace`** comes back, and the label shows where you are (`Server › SessionDiagnosticsArray (3) › …`):
+* **CurrentSessionCount ▸** — the `SessionDiagnosticsArray`: one row per session (this client marked ●) with SessionName, ClientUserIdOfSession, ApplicationName, ClientConnectionTime, ClientLastContactTime, CurrentSubscriptionsCount, CurrentMonitoredItemsCount, CurrentPublishRequestsInQueue, TotalRequestCount, ErrorCount, UnauthorizedRequestCount, and a `(Status)`: *active*, *idle* (no contact for half the ActualSessionTimeout), *timing out* (80 %), *no publish requests* (has subscriptions but nothing queued).
+* **A session ▸** — its `SessionDiagnostics`, `ClientDescription`, `SessionSecurityDiagnostics` (user, user history, security mode and policy), its subscriptions, and the services it used (ReadCount, CreateMonitoredItemsCount…, with their ErrorCount).
+* **CurrentSubscriptionCount ▸** — the `SubscriptionDiagnosticsArray`: PublishingInterval, Priority, CurrentKeepAliveCount / MaxKeepAliveCount, CurrentLifetimeCount / MaxLifetimeCount, MonitoredItemCount, NotificationsCount, LatePublishRequestCount, MonitoringQueueOverflowCount, DiscardedMessageCount, and a `(Status)`: *ok*, *late* (CurrentLifetimeCount > 0), *expiring* (half of MaxLifetimeCount), *disabled*, *losing data* (overflows or discards rising). **A subscription ▸** shows every `SubscriptionDiagnostics` field.
+* **Rejected… ▸** — the rejection counters, and the sessions with errors. **Max… ▸** — every capability and operation limit. **ServerProfileArray ▸** — the full profile list.
+
+These pages read the diagnostics again every second. Many servers give `SessionSecurityDiagnosticsArray` (the user names) only to a secure session with the rights to see it: the page says so, with **`e`** (endpoints) and **`i`** (switch user) to get there. The server must have its diagnostics on (`EnabledFlag`).
+
+The view opens as a **popup**; **`d`** docks it over the Attributes / References area, where **`Tab`** reaches it like the other panels (and `d` again makes it a popup). The overview follows the width: one column of key figures on a narrow terminal, two or three with every detail on a wide one; **`+`** / **`-`** show more or less. **`g`** goes to the node behind a line in the tree (a session object, a variable to monitor with `m`).
 
 ### 🎨 Namespace Table (New!)
 Press **`n`** for the namespace table: index, URI, and the version and publication date from the server's NamespaceMetadata objects. Each namespace shows in the colour it has in the tree, the References panel and the Alarms panel; 26 colours, so up to 26 namespaces each get their own (past that, `≡ns1` says which one shares it). **`Enter`** goes to the namespace's metadata object in the tree.
@@ -284,9 +293,13 @@ On the first ECC connection the server rejects the unknown client certificate: m
 * **`p`**: Pause / resume the live updates.
 * **`Escape`, `q` or `Enter`**: Close.
 
-### Server Panel (`s`)
-* **`+`** / **`-`**: More / less detail. **`R`**: Read the capabilities again.
-* **`↑` / `↓`**, **`Enter`**: Go to the variable behind a line in the tree.
+### Server View (`s`)
+* **`↑` / `↓`**, **`PageUp` / `PageDown`**, **`Home` / `End`**: Select a line.
+* **`Enter`** / **`→`**: Open the page behind a **▸** line (sessions, a session, subscriptions, a subscription, rejections, limits, profiles); on another line, go to its node in the tree.
+* **`Backspace`** / **`←`**: Back to the previous page.
+* **`g`**: Go to the node behind the line in the tree.
+* **`d`**: Dock over the Attributes / References area (in the `Tab` cycle) or back to a popup.
+* **`+`** / **`-`**: More / less detail on the overview. **`R`**: Read everything again.
 * **`s`** / **`Esc`**: Close.
 
 ### Namespace Table (`n`)

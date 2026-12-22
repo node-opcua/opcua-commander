@@ -182,6 +182,52 @@ export async function watchServerVariables(
   };
 }
 
+/** one entry of a diagnostics array, or why the server did not give it */
+export type Readable<T> = { ok: true; value: T } | { ok: false; status: string };
+
+export interface SessionsDiagnostics {
+  /** SessionDiagnosticsDataType[]: who is connected, since when, what they do */
+  sessions: Readable<any[]>;
+  /** SessionSecurityDiagnosticsDataType[]: the user and security of each session (often needs a secure session and rights) */
+  security: Readable<any[]>;
+  /** SubscriptionDiagnosticsDataType[]: every subscription of every session */
+  subscriptions: Readable<any[]>;
+  readAt: Date;
+}
+
+/** the session, session security and subscription diagnostics, in one Read */
+export async function readSessionsDiagnostics(session: IBasicSessionAsync): Promise<SessionsDiagnostics> {
+  const ids = [
+    VariableIds.Server_ServerDiagnostics_SessionsDiagnosticsSummary_SessionDiagnosticsArray,
+    VariableIds.Server_ServerDiagnostics_SessionsDiagnosticsSummary_SessionSecurityDiagnosticsArray,
+    VariableIds.Server_ServerDiagnostics_SubscriptionDiagnosticsArray,
+  ];
+  const dataValues = await session.read(ids.map((id) => ({ nodeId: resolveNodeId(id), attributeId: AttributeIds.Value })));
+  const readable = (dataValue: DataValue): Readable<any[]> =>
+    dataValue.statusCode.isGood()
+      ? { ok: true, value: Array.from(dataValue.value.value ?? []) }
+      : { ok: false, status: dataValue.statusCode.name };
+  return {
+    sessions: readable(dataValues[0]),
+    security: readable(dataValues[1]),
+    subscriptions: readable(dataValues[2]),
+    readAt: new Date(),
+  };
+}
+
+/** every Max… capability and operation limit the server has, by browse name ("MaxNodesPerRead", …) */
+export async function readAllLimits(session: IBasicSessionAsync): Promise<{ name: string; value: number; nodeId: NodeId }[]> {
+  const names = Object.keys(VariableIds).filter((k) => /^Server_ServerCapabilities_(OperationLimits_)?Max[A-Za-z]+$/.test(k)) as (keyof typeof VariableIds)[];
+  const nodeIds = names.map((k) => resolveNodeId(VariableIds[k]));
+  const dataValues = await session.read(nodeIds.map((nodeId) => ({ nodeId, attributeId: AttributeIds.Value })));
+  const limits: { name: string; value: number; nodeId: NodeId }[] = [];
+  names.forEach((k, i) => {
+    const value = dataValues[i].value.value;
+    if (dataValues[i].statusCode.isGood() && typeof value === "number") limits.push({ name: k.split("_").pop()!, value, nodeId: nodeIds[i] });
+  });
+  return limits;
+}
+
 export function isGood(status: StatusCode | undefined): boolean {
   return !status || status === StatusCodes.Good || status.isGood();
 }

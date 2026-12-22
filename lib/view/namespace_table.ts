@@ -90,22 +90,23 @@ export class NamespaceTable {
       label: " {bold}{cyan-fg}Namespaces{/cyan-fg}{/bold} ",
       style: { border: { fg: "cyan" }, bg: "black" },
     });
-    const header = blessed.box({ parent: this.container, top: 0, left: 0, right: 0, height: 1, tags: true });
+    // the app's screen does not move children inside their parent's border (autoPadding: false): offset them by hand
+    const header = blessed.box({ parent: this.container, top: 1, left: 1, right: 1, height: 1, tags: true });
     const help = blessed.box({
       parent: this.container,
-      bottom: 0,
-      left: 0,
-      right: 0,
+      bottom: 1,
+      left: 1,
+      right: 1,
       height: 1,
       tags: true,
       content: " {yellow-fg}↑↓{/yellow-fg} select   {yellow-fg}Enter{/yellow-fg} go to its metadata in the tree   {yellow-fg}Esc{/yellow-fg} close",
     });
     this.list = blessed.list({
       parent: this.container,
-      top: 1,
-      left: 0,
-      right: 0,
-      bottom: 1,
+      top: 2,
+      left: 1,
+      right: 1,
+      bottom: 2,
       tags: true,
       keys: true,
       vi: true,

@@ -164,7 +164,7 @@ export class View {
     this.choicePrompt = new ChoicePrompt(this.screen);
     this.textPrompt = new TextPrompt(this.screen);
     this.namespaceTable = new NamespaceTable(this.screen, () => this.model.readNamespaces(), (nodeId) => void this._jumpToNode(nodeId));
-    // over the Attributes / References area
+    // a popup by default; docked ([d]) over the Attributes / References area
     this.serverPanel = new ServerPanel(
       this.screen,
       this.area1,
@@ -178,43 +178,26 @@ export class View {
     });
     this.install_securityBadge();
     
-    // Global focus cycling
-    this.screen.key(["tab"], () => {
+    // Global focus cycling: Tree → Attributes or References (or the docked server view) → Monitored Items → Log
+    const focusCycle = (): blessed.Widgets.BlessedElement[] => [
+      this.tree,
+      this.serverPanel.dockedElement ?? (this.attributeList.visible ? this.attributeList : this.referenceList),
+      this.monitoredItemsList,
+      this.logWindow,
+    ];
+    const cycleFocus = (step: 1 | -1) => {
       if (this.endpointViewer.isOpen) {
         return;
       }
-      if (this.screen.focused === this.tree) {
-        if (this.attributeList.visible) {
-            this.attributeList.focus();
-        } else {
-            this.referenceList.focus();
-        }
-      } else if (this.screen.focused === this.attributeList || this.screen.focused === this.referenceList) {
-        this.monitoredItemsList.focus();
-      } else if (this.screen.focused === this.monitoredItemsList) {
-        this.logWindow.focus();
-      } else {
-        this.tree.focus();
-      }
-    });
-    this.screen.key(["S-tab"], () => {
-      if (this.endpointViewer.isOpen) {
-        return;
-      }
-      if (this.screen.focused === this.tree) {
-        this.logWindow.focus();
-      } else if (this.screen.focused === this.logWindow) {
-        this.monitoredItemsList.focus();
-      } else if (this.screen.focused === this.monitoredItemsList) {
-        if (this.attributeList.visible) {
-            this.attributeList.focus();
-        } else {
-            this.referenceList.focus();
-        }
-      } else {
-        this.tree.focus();
-      }
-    });
+      const cycle = focusCycle();
+      const index = cycle.indexOf(this.screen.focused as blessed.Widgets.BlessedElement);
+      // from anything else (the referenceList while attributes show, a closed panel…): start at the tree
+      const next = index < 0 ? 0 : (index + step + cycle.length) % cycle.length;
+      cycle[next].focus();
+      this.screen.render();
+    };
+    this.screen.key(["tab"], () => cycleFocus(1));
+    this.screen.key(["S-tab"], () => cycleFocus(-1));
 
     // Global Help Command
     this.screen.key(["f1", "?"], () => {
@@ -448,7 +431,8 @@ export class View {
    {bold}Shift-Tab{/bold} : Cycle Focus Backward
    {bold}w{/bold}         : Write Value
    {bold}k{/bold}         : Call Method
-   {bold}s{/bold}         : Server panel: status, sessions, limits, this client (+/- detail)
+   {bold}s{/bold}         : Server view: ServerStatus, sessions, subscriptions, limits
+                 (Enter opens ▸, Backspace back, g go to, d dock / popup)
    {bold}n{/bold}         : Namespace table (colour of each namespace)
    {bold}a{/bold}         : Toggle Alarms (Enter on an alarm: acknowledge / confirm / comment)
    {bold}r{/bold}         : Toggle Reference / Attribute view

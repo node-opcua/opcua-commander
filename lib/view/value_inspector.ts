@@ -54,21 +54,22 @@ export class ValueInspector {
       label: ` {bold}{cyan-fg}Value{/cyan-fg}{/bold} ${blessed.escape(String(node.displayName ?? ""))} `,
       style: { border: { fg: "cyan" }, bg: "black" },
     });
-    this.header = blessed.box({ parent: this.container, top: 0, left: 1, width: "100%-4", height: 3, tags: true });
+    // the app's screen does not move children inside their parent's border (autoPadding: false): offset them by hand
+    this.header = blessed.box({ parent: this.container, top: 1, left: 1, width: "100%-4", height: 3, tags: true });
     // the value is written without tags: braces in it stay braces
     this.body = blessed.box({
       parent: this.container,
-      top: 3,
+      top: 4,
       left: 1,
       width: "100%-4",
-      height: "100%-6",
+      height: "100%-7",
       tags: false,
       scrollable: true,
       alwaysScroll: true,
       scrollbar: { ch: " ", track: { bg: "cyan" }, style: { inverse: true } } as any,
       style: { fg: "white" },
     });
-    this.footer = blessed.text({ parent: this.container, bottom: 0, left: 1, width: "100%-4", height: 1, tags: true });
+    this.footer = blessed.text({ parent: this.container, bottom: 1, left: 1, width: "100%-4", height: 1, tags: true });
 
     // the inspector reads every key while it is open: the menu shortcuts must not act behind it
     this.screen.grabKeys = true;

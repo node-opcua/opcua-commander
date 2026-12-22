@@ -133,7 +133,7 @@ export class EndpointViewer {
 
     this.footer = blessed.text({
       parent: this.container,
-      bottom: 0,
+      bottom: 1,
       left: 2,
       width: "100%-5",
       height: 1,

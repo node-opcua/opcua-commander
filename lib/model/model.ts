@@ -4,7 +4,17 @@ import fs from "fs";
 import { exploreCertificate, certificateMatchesPrivateKey, readPrivateKey, readCertificate } from "node-opcua-crypto";
 
 import chalk from "chalk";
-import { NamespaceInfo, readNamespaces, readServerSnapshot, ServerSnapshot, ServerVariable, watchServerVariables } from "./server_info.js";
+import {
+  NamespaceInfo,
+  readAllLimits,
+  readNamespaces,
+  readServerSnapshot,
+  readSessionsDiagnostics,
+  ServerSnapshot,
+  ServerVariable,
+  SessionsDiagnostics,
+  watchServerVariables,
+} from "./server_info.js";
 const {
   bgBlueBright,
   yellow,
@@ -1011,6 +1021,18 @@ export class Model extends EventEmitter {
   public async readServerSnapshot(): Promise<ServerSnapshot | undefined> {
     if (!this.session) return undefined;
     return await readServerSnapshot(this.session);
+  }
+
+  /** who is connected: the sessions, their security and their subscriptions, as the server reports them */
+  public async readSessionsDiagnostics(): Promise<SessionsDiagnostics | undefined> {
+    if (!this.session) return undefined;
+    return await readSessionsDiagnostics(this.session);
+  }
+
+  /** every capability and operation limit of the server */
+  public async readAllLimits(): Promise<{ name: string; value: number; nodeId: NodeId }[]> {
+    if (!this.session) return [];
+    return await readAllLimits(this.session);
   }
 
   /** follow the server status and diagnostics while the server panel is open; resolves with a stop function */
