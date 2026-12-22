@@ -160,7 +160,9 @@ describe("who is connected, against a server", () => {
     expect(text.join("\n")).toContain("Current");
     expect(page.items[1].drill).toEqual({ kind: "session", sessionId: expect.any(String) });
     // without a secure session, the server keeps the users to itself: the page says why and what to do
-    if (!diag.security.ok) expect(text.join("\n")).toMatch(/SessionSecurityDiagnosticsArray not readable \(Bad\w+\).*\[e\] endpoints, \[i\] switch user/);
+    expect(diag.security.ok).toBe(false);
+    expect(text.join("\n")).toMatch(/SessionSecurityDiagnosticsArray \(BadSecurityModeInsufficient\): the users, security modes and certificates stay hidden/);
+    expect(text.join("\n")).toMatch(/Needs a SignAndEncrypt session: \[e\] endpoints, and an admin user: \[i\] switch user\./);
   });
 
   it("shows one session and its subscriptions, in the SessionDiagnostics names", async () => {
@@ -174,6 +176,10 @@ describe("who is connected, against a server", () => {
     expect(text).toMatch(/CurrentMonitoredItemsCount\s+3/);
     expect(text).toMatch(/CreateMonitoredItemsCount\s+3/);
     expect(text).toMatch(/\(Status\)\s+active/);
+    // the status of the read that failed is in the title, what to do under it
+    expect(text).toContain("SESSIONSECURITYDIAGNOSTICS");
+    expect(text).toContain("(BadSecurityModeInsufficient)"); // whole: after the title, or under it when the column is narrow
+    expect(text).toMatch(/Needs a SignAndEncrypt session: \[e\] endpoints,/);
 
     const subs = subscriptionsPage(diag, otherId(), ourId(), 200, 0);
     expect(subs.title).toBe("OtherClient1 › SubscriptionDiagnosticsArray (1)");
@@ -188,6 +194,39 @@ describe("who is connected, against a server", () => {
     expect(sub).toMatch(/MonitoredItemCount\s+3/);
     expect(sub).toMatch(/SessionId\s+OtherClient1 ▸/);
   });
+
+  it("every page fits the box at every width: no line wrapped, the label on one line", async () => {
+    const diag = await diagnostics();
+    const otherSubscription = (diag.subscriptions as any).value.find((s: any) => s.sessionId.toString() === otherId());
+    const pages: any[] = [
+      { kind: "overview" },
+      { kind: "sessions" },
+      { kind: "session", sessionId: otherId() },
+      { kind: "session", sessionId: ourId()! },
+      { kind: "subscriptions" },
+      { kind: "subscription", subscriptionId: Number(otherSubscription.subscriptionId) },
+      { kind: "certificate", sessionId: otherId() },
+      { kind: "rejected" },
+      { kind: "limits" },
+      { kind: "profiles" },
+    ];
+    for (const width of [50, 60, 80, 100, 125, 136, 150, 200]) {
+      const screen = headlessScreen(width, 50);
+      const panel = new ServerPanel(screen, screen, { top: 0, left: 0, width: "100%", height: "100%" }, m, () => {});
+      await panel.open();
+      for (const page of pages) {
+        if (page.kind !== "overview") await panel.openPage(page);
+        const box = (panel as any).box;
+        const lines = (panel as any).lines as string[];
+        expect(box._clines.length, `${page.kind} at ${width} columns: a line wraps`).toBe(lines.length);
+        expect(box._label._clines.length, `${page.kind} at ${width} columns: the label wraps`).toBe(1);
+        expect(box._label.getText().length, `${page.kind} at ${width} columns: the label is too wide`).toBeLessThanOrEqual((box.width as number) - 2);
+        if (page.kind !== "overview") await panel.back();
+      }
+      await panel.close();
+      screen.destroy();
+    }
+  }, 60000);
 
   it("the server view: popup, Enter into the sessions, a session, its subscriptions, Backspace, dock", async () => {
     const screen = headlessScreen(200, 50);

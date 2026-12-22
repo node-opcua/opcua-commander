@@ -24,6 +24,8 @@ export interface PanelField {
 
 export interface PanelSection {
   title: string;
+  /** shown after the title as written, in red: the status of a read that failed ("BadUserAccessDenied") */
+  status?: string;
   level: Detail;
   fields: PanelField[];
 }
@@ -45,8 +47,8 @@ export interface PanelLayout {
  * Lay the sections out for an inner width and a detail level: sections fill
  * the columns in order, each column about as tall as the others.
  */
-export function layoutServerPanel(sections: PanelSection[], width: number, detail: Detail, selected = -1): PanelLayout {
-  const columns = columnsFor(width);
+export function layoutServerPanel(sections: PanelSection[], width: number, detail: Detail, selected = -1, maxColumns = 3): PanelLayout {
+  const columns = Math.min(maxColumns, columnsFor(width));
   let hidden = 0;
   const visible = sections
     .filter((s) => s.level <= detail || (hidden += s.fields.length, false))
@@ -54,7 +56,7 @@ export function layoutServerPanel(sections: PanelSection[], width: number, detai
     .filter((s) => s.fields.length > 0);
 
   // share the sections between the columns, in order, so that the tallest column is as short as can be
-  const heights = visible.map((s) => s.fields.length + 2);
+  const heights = visible.map((s) => s.fields.length + 2 + (s.status ? 1 : 0));
   const columnSections = splitInOrder(visible, heights, columns);
 
   const columnWidth = Math.floor((width - (columns - 1) * 3) / columns);
@@ -65,7 +67,16 @@ export function layoutServerPanel(sections: PanelSection[], width: number, detai
     const cells: Cell[] = [];
     secs.forEach((section, i) => {
       if (i > 0) cells.push({ text: "" });
-      cells.push({ text: `{bold}{cyan-fg}${blessed.escape(section.title.toUpperCase())}{/cyan-fg}{/bold}` });
+      const title = truncate(section.title.toUpperCase(), columnWidth);
+      const status = section.status ? `(${section.status})` : "";
+      const titleText = `{bold}{cyan-fg}${blessed.escape(title)}{/cyan-fg}{/bold}`;
+      // the status after the title, or on its own line when both do not fit: never cut
+      if (status && title.length + 1 + status.length <= columnWidth) {
+        cells.push({ text: `${titleText} {red-fg}${blessed.escape(status)}{/red-fg}` });
+      } else {
+        cells.push({ text: titleText });
+        if (status) cells.push({ text: `{red-fg}${blessed.escape(truncate(status, columnWidth))}{/red-fg}` });
+      }
       for (const field of section.fields) cells.push({ text: "", field });
     });
     return cells.map((cell) => {

@@ -16,7 +16,13 @@ import type { ServerSnapshot, ServerVariable, SessionsDiagnostics } from "../mod
 import { formatSize, rangeGauge } from "../model/value_format.js";
 import { columnsFor, Detail, layoutServerPanel, PanelField, PanelLayout, PanelSection, splitInOrder } from "./panel_layout.js";
 
+import fs from "fs";
+import { wrapTagged } from "./tagged_text.js";
+import { truncate } from "../model/value_format.js";
+import path from "path";
+import type { CertificateDetails } from "../model/certificate_details.js";
 import {
+  certificatePage,
   DERIVED_LEGEND,
   limitsPage,
   PageRef,
@@ -330,6 +336,12 @@ export class ServerPanel {
   private sessions?: SessionsDiagnostics;
   private previousSessions?: SessionsDiagnostics;
   private limits?: { name: string; value: number; nodeId: NodeId }[];
+  /** the certificate on the certificate page, for [w] */
+  private certificate?: CertificateDetails;
+  /** what [w] did, shown on the certificate page until it changes */
+  private notice?: string;
+  /** where [w] writes certificates */
+  public certificateFolder = process.cwd();
   /** popup or docked: kept for the next time the view opens */
   public mode: PanelMode = "popup";
 
@@ -480,6 +492,7 @@ export class ServerPanel {
   }
 
   private async pageChanged(): Promise<void> {
+    this.notice = undefined;
     if (pageNeedsSessions(this.page)) {
       this.startSessionsRefresh();
       if (!this.sessions) await this.readSessions();
@@ -519,8 +532,13 @@ export class ServerPanel {
     }
   }
 
+  /**
+   * The width the pages are laid out in: the box less its borders and scrollbar,
+   * and one column more, because blessed wraps a line that fills the width and
+   * ends with a closing tag ("…{/bold}").
+   */
   private innerWidth(): number {
-    return Math.max(20, ((this.box?.width as number) || 80) - 3);
+    return Math.max(20, ((this.box?.width as number) || 80) - 4);
   }
 
   private scheduleRender(): void {
@@ -535,8 +553,8 @@ export class ServerPanel {
   private buildPage(width: number, state: PageState): PageView {
     const page = state.page;
     const ourSessionId = this.source.clientStatistics().sessionId;
-    const fromSections = (built: { title: string; sections: PanelSection[] }, detail: Detail = 3): PageView => {
-      const layout = layoutServerPanel(built.sections, width, detail, state.selected);
+    const fromSections = (built: { title: string; sections: PanelSection[]; maxColumns?: number }, detail: Detail = 3): PageView => {
+      const layout = layoutServerPanel(built.sections, width, detail, state.selected, built.maxColumns);
       const lines = [...layout.lines];
       if (layout.lines.some((l) => l.includes("("))) lines.push("", DERIVED_LEGEND);
       return { title: built.title, lines, items: layout.selectable.map(({ field, line }) => ({ line, drill: field.drill, nodeId: field.nodeId })) };
@@ -558,7 +576,16 @@ export class ServerPanel {
       case "sessions":
         return this.sessions ? sessionsPage(this.sessions, ourSessionId, width, state.selected) : waiting;
       case "session":
-        return this.sessions ? fromSections(sessionPage(this.sessions, page.sessionId, ourSessionId)) : waiting;
+        return this.sessions ? fromSections(sessionPage(this.sessions, page.sessionId, ourSessionId, new Date(), this.source.clientStatistics().user)) : waiting;
+      case "certificate": {
+        if (!this.sessions) return waiting;
+        const built = certificatePage(this.sessions, page.sessionId);
+        this.certificate = built.certificate;
+        const view = fromSections(built);
+        if (built.certificate) view.lines.push("", "{gray-fg}[w] write it to a PEM file (to trust it on a server: its PKI trusted/certs folder){/gray-fg}");
+        if (this.notice) view.lines.push(this.notice);
+        return view;
+      }
       case "subscriptions":
         return this.sessions ? subscriptionsPage(this.sessions, page.sessionId, ourSessionId, width, state.selected, this.previousSessions) : waiting;
       case "subscription":
@@ -588,22 +615,27 @@ export class ServerPanel {
       state.selected = view.items.length - 1;
       view = this.buildPage(width, state);
     }
-    this.items = view.items;
-    this.lines = view.lines;
+    // every line fits the box: a line the box wraps itself breaks the columns
+    const fitted: string[] = [];
+    const moved: number[] = [];
+    view.lines.forEach((line, i) => {
+      moved[i] = fitted.length;
+      fitted.push(...wrapTagged(line, width, "  "));
+    });
+    this.items = view.items.map((item) => ({ ...item, line: moved[item.line] ?? item.line }));
+    this.lines = fitted;
 
     const status = this.live.status ?? this.snapshot.values.status;
     const stateName = status ? (ServerState as any)[status.state] ?? String(status.state) : "";
     const dot = stateName === "Running" ? "{green-fg}●{/green-fg}" : "{red-fg}●{/red-fg}";
-    const trail = this.stack
-      .slice(1)
-      .map((s, i) => (i === this.stack.length - 2 ? view.title : this.titleOf(s.page)))
-      .map((t) => ` › ${blessed.escape(t)}`)
-      .join("");
     const keys =
       this.stack.length > 1
         ? "[Enter] open  [Backspace] back  [g] go to  [d] dock  [Esc] close"
         : "[Enter] open  [g] go to  [+/-] detail  [R] re-read  [d] dock  [Esc] close";
-    this.box.setLabel(` {bold}{cyan-fg}Server{/cyan-fg}{/bold} ${dot} ${blessed.escape(stateName)}${trail} {gray-fg}${keys}{/gray-fg} `);
+    const label = this.label(dot, stateName, this.stack.map((s, i) => (i === this.stack.length - 1 ? view.title : this.titleOf(s.page))).slice(1), keys);
+    this.box.setLabel(label.text);
+    // the keys did not fit on the border: they go under the page
+    if (!label.withKeys) this.lines.push("", ...wrapTagged(`{gray-fg}${keys}{/gray-fg}`, width, "  "));
     this.box.setContent(this.lines.join("\n"));
     const line = this.items[state.selected]?.line;
     if (line !== undefined) {
@@ -612,6 +644,30 @@ export class ServerPanel {
       if (line < top || line >= top + height) this.box.scrollTo(line);
     }
     this.screen.render();
+  }
+
+  /**
+   * The border label, never wider than the border: the keys go first, then the
+   * pages before the last one become "…", then the last one is cut.
+   */
+  private label(dot: string, state: string, crumbs: string[], keys: string): { text: string; withKeys: boolean } {
+    const room = Math.max(10, ((this.box?.width as number) || 80) - 4);
+    const head = `Server ● ${state}`;
+    const plain = (trail: string[], withKeys: boolean) => [head, ...trail].join(" › ").length + (withKeys ? keys.length + 2 : 0) + 2;
+    let trail = crumbs.slice();
+    let withKeys = plain(trail, true) <= room;
+    while (!withKeys && trail.length > 1 && plain(trail, false) > room) {
+      const first = trail.findIndex((t) => t !== "…");
+      if (first < 0 || first === trail.length - 1) break;
+      trail[first] = "…";
+      trail = trail.filter((t, i) => !(t === "…" && trail[i - 1] === "…"));
+    }
+    if (!withKeys && plain(trail, false) > room && trail.length) {
+      const last = trail.length - 1;
+      trail[last] = truncate(trail[last], Math.max(1, trail[last].length - (plain(trail, false) - room)));
+    }
+    const text = trail.map((t) => ` › ${blessed.escape(t)}`).join("");
+    return { text: ` {bold}{cyan-fg}Server{/cyan-fg}{/bold} ${dot} ${blessed.escape(state)}${text}${withKeys ? ` {gray-fg}${keys}{/gray-fg}` : ""} `, withKeys };
   }
 
   /** a short title for a page further down the breadcrumb */
@@ -627,6 +683,8 @@ export class ServerPanel {
         return "SubscriptionDiagnosticsArray";
       case "subscription":
         return `SubscriptionDiagnostics ${page.subscriptionId}`;
+      case "certificate":
+        return "ClientCertificate";
       case "rejected":
         return "rejections";
       case "limits":
@@ -695,6 +753,9 @@ export class ServerPanel {
         else if (item?.nodeId && key.full === "enter") this.goToNode(item.nodeId);
         return;
       }
+      case "w":
+        if (this.page.kind === "certificate") this.writeCertificate();
+        return;
       case "g": {
         const item = this.items[state.selected];
         if (item?.nodeId) this.goToNode(item.nodeId);
@@ -703,6 +764,21 @@ export class ServerPanel {
       default:
         void ch;
         return;
+    }
+    this.render();
+  }
+
+  /** [w] on a certificate page: write it as PEM in the current folder, named as a PKI store names it */
+  private writeCertificate(): void {
+    const cert = this.certificate;
+    if (!cert) return;
+    const file = path.resolve(this.certificateFolder, cert.pkiFileName);
+    try {
+      fs.writeFileSync(file, cert.pem);
+      this.notice = `{green-fg}✔ written to ${blessed.escape(file)}{/green-fg}`;
+      console.log(`client certificate written to ${file}`);
+    } catch (err) {
+      this.notice = `{red-fg}✘ cannot write ${blessed.escape(file)}: ${blessed.escape((err as Error).message)}{/red-fg}`;
     }
     this.render();
   }
