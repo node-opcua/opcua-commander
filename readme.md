@@ -141,6 +141,8 @@ No more manually clicking and expanding deeply nested folders! Simply press `/` 
 
 ### 📈 Real-time Variable Monitoring & Subscriptions
 * Hit `m` on any Variable node to instantly subscribe and start monitoring it in real-time. Live transactions and updates stream directly into your Monitored Items panel.
+* Values are shown by type: integers without decimals, dates in ISO 8601, arrays as `[3] 1, 2, 3`. Binary values (ByteString) are never written raw: they show as a summary such as `JPEG image · 33.5 kB · ffd8ffe0…`, and control characters in strings are replaced by `·`, so a value cannot garble the terminal.
+* Press `Enter` on a monitored item to open the **value inspector**: the full value, following live updates. A ByteString shows as a hex + ASCII dump (`h`), as UTF-8 text (`t`) or as Base64 (`b`). Arrays show one element per line, and structures in full. `p` pauses the live updates.
 * Press `u` in the Monitored Items panel to stop monitoring the selected row, or `u` in the tree to stop monitoring the selected node.
 * Monitored items survive a reconnection: switching endpoint, or reconnecting from the recovery screen, creates them again on the new session.
 
@@ -242,6 +244,12 @@ On the first ECC connection the server rejects the unknown client certificate: m
 * **`c`**: Show / hide this client's RSA and ECC certificates.
 * **`R`**: Refresh.
 * **`Escape`, `q` or `e`**: Close.
+
+### Value Inspector (`Enter` on a monitored item)
+* **`h` / `t` / `b`** or **`Tab`**: Hex + ASCII dump, text, or Base64 (for a ByteString).
+* **`Arrow Up / Down`, `PageUp / PageDown`, `g` / `G`**: Scroll.
+* **`p`**: Pause / resume the live updates.
+* **`Escape`, `q` or `Enter`**: Close.
 
 ### Method Call Dialog (`k` on a method)
 * **`Tab` / `Shift-Tab` / `Arrow Up / Down`**: Move between the input arguments.

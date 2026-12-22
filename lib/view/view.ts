@@ -12,6 +12,7 @@ import { w } from "../utils/utils.js";
 import { EndpointViewer } from "./endpoint_viewer.js";
 import { MethodCallDialog } from "./method_call_dialog.js";
 import { ConnectionRecovery } from "./connection_recovery.js";
+import { ValueInspector } from "./value_inspector.js";
 import type { ConnectionFailure } from "../model/connection_diagnosis.js";
 import { securityBadgeTags } from "../security/security.js";
 import "../blessed-terminfo-fix.js";
@@ -86,6 +87,7 @@ export class View {
   public model: Model;
   private endpointViewer!: EndpointViewer;
   private methodDialog!: MethodCallDialog;
+  private valueInspector!: ValueInspector;
   private connectionRecovery!: ConnectionRecovery;
   public securityBadge!: blessed.Widgets.TextElement;
 
@@ -130,6 +132,7 @@ export class View {
       onSwitchFailed: (failure) => this.showConnectionRecovery(failure),
     });
     this.methodDialog = new MethodCallDialog(this.screen, this.model);
+    this.valueInspector = new ValueInspector(this.screen, this.model);
     this.connectionRecovery = new ConnectionRecovery(this.screen, this.model, {
       onConnected: () => this._onReconnected(),
       onQuit: () => this._onExit(),
@@ -430,6 +433,7 @@ export class View {
      {bold}Escape{/bold}    : Cancel Search
 
  {bold}{yellow-fg}Monitored Items{/yellow-fg}{/bold}
+   {bold}Enter{/bold}     : Inspect Value (hex / text / base64 for ByteString)
    {bold}u{/bold}         : Unmonitor Selected Item
 
  {bold}{yellow-fg}Endpoint Viewer{/yellow-fg}{/bold}
@@ -672,7 +676,7 @@ export class View {
       width: "60%-3",
       height: 1,
       tags: true,
-      content: " {yellow-fg}Actions:{/yellow-fg} [u] Unmonitor",
+      content: " {yellow-fg}Actions:{/yellow-fg} [Enter] inspect value  [u] Unmonitor",
       style: {
         bg: "black",
         fg: "white",
@@ -688,6 +692,14 @@ export class View {
     this.monitoredItemsList.on("blur", () => {
       this.monitoredItemsHelp.hide();
       this.screen.render();
+    });
+
+    this.monitoredItemsList.key(["enter"], () => {
+      // open the full value of the selected row (row 0 is the header)
+      const node = this.model.monitoredNodeAt(((this.monitoredItemsList as any).selected ?? 1) - 1);
+      if (node) {
+        this.valueInspector.open(node);
+      }
     });
 
     this.monitoredItemsList.key(["u"], () => {
@@ -710,7 +722,9 @@ export class View {
   /** the first row of a blessed listtable is its header: keep the monitored items below it */
   private _setMonitoredRows(monitoredItemsListData: string[][]) {
     const selected = (this.monitoredItemsList as any).selected;
-    this.monitoredItemsList.setRows([["Name", "NodeId", "Value"], ...monitoredItemsListData]);
+    // the cells are shown with tags: braces in a name or a value must stay text
+    const rows = monitoredItemsListData.map((row) => row.map((cell) => blessed.escape(String(cell))));
+    this.monitoredItemsList.setRows([["Name", "NodeId", "Value"], ...rows]);
     if (selected && monitoredItemsListData.length) {
       this.monitoredItemsList.select(Math.min(selected, monitoredItemsListData.length));
     }
@@ -839,6 +853,7 @@ export class View {
         if (
           this.endpointViewer?.isOpen ||
           this.methodDialog?.isOpen ||
+          this.valueInspector?.isOpen ||
           this.connectionRecovery?.isOpen ||
           this.screen.focused === this.filterInputElement
         ) {
@@ -850,7 +865,7 @@ export class View {
       Endpoints: {
         keys: ["e"],
         callback: () => {
-          if (this.screen.focused === this.filterInputElement || this.methodDialog.isOpen || this.connectionRecovery.isOpen) {
+          if (this.screen.focused === this.filterInputElement || this.methodDialog.isOpen || this.valueInspector.isOpen || this.connectionRecovery.isOpen) {
             return;
           }
           if (this.endpointViewer.isOpen) {

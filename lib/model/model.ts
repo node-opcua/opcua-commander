@@ -48,9 +48,12 @@ import { StatusCodes } from "node-opcua-status-code";
 import { findBasicDataType } from "node-opcua-pseudo-session";
 import { getStandardDataTypeFactory } from "node-opcua-factory";
 
-import { w } from "../utils/utils.js";
 import { extractBrowsePath } from "../utils/extract_browse_path.js";
 import { TreeItem } from "../widget/tree_item.js";
+import { formatValueCell } from "./value_format.js";
+
+/** the width of the Value column of the Monitored Items list */
+const MONITORED_VALUE_WIDTH = 40;
 import { buildEndpointReport, discoverEndpoints, EndpointReport } from "./endpoints.js";
 import { ConnectionFailure, ConnectionStage, diagnoseConnectionError } from "./connection_diagnosis.js";
 import type { ClientCertificateInfo } from "../make_certificate.js";
@@ -480,6 +483,12 @@ export class Model extends EventEmitter {
     return this.monitoredNodes.size + this.nodesToRestore.length;
   }
 
+  /** the monitored node of the n-th row of the Monitored Items list, with its last DataValue */
+  public monitoredNodeAt(index: number): any | undefined {
+    const key = this.monitoredNodeIdAt(index);
+    return key ? this.monitoredNodes.get(key) : undefined;
+  }
+
   /** the NodeId of the n-th row of the Monitored Items list */
   public monitoredNodeIdAt(index: number): string | undefined {
     return this.monitoredItemsListData[index]?.[1];
@@ -699,7 +708,7 @@ export class Model extends EventEmitter {
 
         node.monitoredItem = monitoredItem;
 
-        const monitoredItemData = [node.displayName, node.nodeId.toString(), "Q"];
+        const monitoredItemData = [node.displayName, node.nodeId.toString(), "…"];
 
         this.monitoredItemsListData.push(monitoredItemData);
 
@@ -707,19 +716,21 @@ export class Model extends EventEmitter {
         //   xxx                monitoredItemsList.setRows(monitoredItemsListData);
 
         monitoredItem.on("changed", async (dataValue: DataValue) => {
-          console.log(" value ", node.browseName, node.nodeId.toString(), " changed to ", green(dataValue.value.toString()));
-          
+          node.lastDataValue = dataValue;
+          // binary and long values are summarised: raw bytes would garble the terminal
+          console.log(" value ", node.browseName, node.nodeId.toString(), " changed to ", green(formatValueCell(dataValue.value, 100)));
+
           let enumStr: string | null = null;
           if (node.dataTypeNodeId && dataValue.value && typeof dataValue.value.value === "number") {
              enumStr = await this.getEnumerationMaybe(node.dataTypeNodeId, dataValue.value.value);
           }
 
-          if (enumStr) {
-             node.valueAsString = w(enumStr, 16, " ");
-          } else if (dataValue.value && dataValue.value.value !== null && dataValue.value.value.toFixed && typeof dataValue.value.value === "number") {
-            node.valueAsString = w(dataValue.value.value.toFixed(3), 16, " ");
+          if (!dataValue.statusCode.isGood() && !dataValue.statusCode.isGoodish()) {
+            node.valueAsString = dataValue.statusCode.name;
+          } else if (enumStr) {
+            node.valueAsString = enumStr;
           } else {
-            node.valueAsString = w(dataValue.value ? dataValue.value.value.toString() : "null", 16, " ");
+            node.valueAsString = formatValueCell(dataValue.value, MONITORED_VALUE_WIDTH);
           }
           monitoredItemData[2] = node.valueAsString;
 
