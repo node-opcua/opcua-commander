@@ -7,7 +7,7 @@
 import blessed from "blessed";
 import { DataValue, DataType, VariantArrayType } from "node-opcua-client";
 import type { Model } from "../model/model.js";
-import { detectContent, formatSize, InspectorMode, inspectorLines, inspectorModes } from "../model/value_format.js";
+import { compactNumber, detectContent, formatSize, InspectorMode, inspectorLines, inspectorModes } from "../model/value_format.js";
 
 const MODE_LABEL: Record<InspectorMode, string> = { hex: "hex", text: "text", base64: "base64", value: "value" };
 const MODE_KEY: Record<InspectorMode, string> = { hex: "h", text: "t", base64: "b", value: "" };
@@ -164,6 +164,9 @@ export class ValueInspector {
       const kind = detectContent(variant.value);
       what = ` · ${formatSize(variant.value.length)} (${variant.value.length} bytes)${kind ? " · " + kind : ""}`;
     }
+    const eu = this.node.eu ?? {};
+    if (eu.unit) what += ` · unit ${eu.unit}`;
+    if (eu.low !== undefined && eu.high !== undefined) what += ` · EURange ${compactNumber(eu.low)} … ${compactNumber(eu.high)}`;
     const time = dataValue?.sourceTimestamp ?? dataValue?.serverTimestamp;
     const status = dataValue ? dataValue.statusCode.name : "";
     this.header.setContent(

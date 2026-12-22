@@ -50,7 +50,9 @@ import { getStandardDataTypeFactory } from "node-opcua-factory";
 
 import { extractBrowsePath } from "../utils/extract_browse_path.js";
 import { TreeItem } from "../widget/tree_item.js";
-import { formatValueCell } from "./value_format.js";
+import { EngineeringInfo, formatRangeCell, formatValueCell, withUnit } from "./value_format.js";
+
+const HAS_PROPERTY = resolveNodeId("HasProperty");
 
 /** the width of the Value column of the Monitored Items list */
 const MONITORED_VALUE_WIDTH = 40;
@@ -121,6 +123,19 @@ export function describeUserIdentity(userIdentity: UserIdentityInfo | undefined)
   if (userIdentity.type === UserTokenType.UserName) return `UserName ${(userIdentity as { userName?: string }).userName ?? ""}`.trim();
   if (userIdentity.type === UserTokenType.Certificate) return "X509 certificate";
   return "user token";
+}
+
+/** the EURange and EngineeringUnits properties of a variable, as text and as numbers */
+interface EUProperties extends EngineeringInfo {
+  euRange?: string;
+  engineeringUnits?: string;
+}
+
+/** a variable found under an object, for "monitor all its variables" */
+export interface ChildVariable {
+  nodeId: NodeId;
+  /** the browse path below the object: "Pump1.Speed" */
+  displayName: string;
 }
 
 export interface NodeChild {
@@ -242,7 +257,7 @@ export class Model extends EventEmitter {
   private enumDefinitionCache: Map<string, Map<number, string> | null> = new Map();
   private typeNameCache: Map<string, string> = new Map();
   private multiStateCache: Map<string, string[]> = new Map();
-  private euPropertiesCache: Map<string, { euRange?: string; engineeringUnits?: string }> = new Map();
+  private euPropertiesCache: Map<string, EUProperties> = new Map();
 
   public data: any;
   public showNamespace = false;
@@ -473,6 +488,68 @@ export class Model extends EventEmitter {
     return { ok: true, restoredMonitoredItems: nodes.length };
   }
 
+  /**
+   * The variables of an object, for "monitor all": its own variables (components,
+   * not properties), and with `deep` the variables of its sub-objects too, named
+   * by their path below the object ("Pump1.Speed"). At most `limit` variables.
+   */
+  public async findChildVariables(
+    nodeId: NodeId,
+    { deep = false, limit = 300, maxDepth = 6 }: { deep?: boolean; limit?: number; maxDepth?: number } = {}
+  ): Promise<{ variables: ChildVariable[]; truncated: boolean }> {
+    if (!this.session) return { variables: [], truncated: false };
+    const variables: ChildVariable[] = [];
+    const seen = new Set<string>([nodeId.toString()]);
+    let level: { nodeId: NodeId; path: string }[] = [{ nodeId, path: "" }];
+    for (let depth = 0; depth < (deep ? maxDepth : 1) && level.length; depth++) {
+      const results = await browseAll(
+        this.session,
+        level.map((n) => ({
+          nodeId: n.nodeId,
+          referenceTypeId: "HierarchicalReferences",
+          includeSubtypes: true,
+          browseDirection: BrowseDirection.Forward,
+          nodeClassMask: NodeClass.Object | NodeClass.Variable,
+          resultMask: 63,
+        }))
+      );
+      const next: { nodeId: NodeId; path: string }[] = [];
+      results.forEach((result, i) => {
+        for (const ref of result.references ?? []) {
+          // properties (EURange, EngineeringUnits, …) describe a variable: they are not monitored
+          if (sameNodeId(ref.referenceTypeId, HAS_PROPERTY)) continue;
+          const key = ref.nodeId.toString();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const name = ref.displayName?.text || ref.browseName.name || key;
+          const path = level[i].path ? `${level[i].path}.${name}` : name;
+          if (ref.nodeClass === NodeClass.Variable) {
+            if (variables.length >= limit) return;
+            variables.push({ nodeId: ref.nodeId as NodeId, displayName: path });
+          }
+          // structured variables have component variables too
+          next.push({ nodeId: ref.nodeId as NodeId, path });
+        }
+      });
+      if (variables.length >= limit) return { variables, truncated: true };
+      level = next;
+    }
+    return { variables, truncated: false };
+  }
+
+  /** monitor several variables, a few at a time; returns how many were added */
+  public async monitorVariables(variables: ChildVariable[], concurrency = 8): Promise<number> {
+    const before = this.monitoredNodes.size;
+    const queue = variables.filter((v) => !this.monitoredNodes.has(v.nodeId.toString()));
+    const worker = async () => {
+      for (let v = queue.shift(); v; v = queue.shift()) {
+        await this.monitor_item({ node: { nodeId: v.nodeId, displayName: v.displayName } } as TreeItem).catch(() => undefined);
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, worker));
+    return this.monitoredNodes.size - before;
+  }
+
   /** true when the node is in the Monitored Items list */
   public isMonitored(nodeId: NodeId | string): boolean {
     return this.monitoredNodes.has(nodeId.toString());
@@ -686,6 +763,11 @@ export class Model extends EventEmitter {
       }
     }
 
+    // a unit and a range make the value easier to read: "23.5 °C" and a gauge
+    if (!node.eu) {
+      node.eu = await this.getEngineeringInfo(node.nodeId).catch(() => ({}));
+    }
+
     this.subscription.monitor(
       {
         nodeId: node.nodeId,
@@ -708,7 +790,7 @@ export class Model extends EventEmitter {
 
         node.monitoredItem = monitoredItem;
 
-        const monitoredItemData = [node.displayName, node.nodeId.toString(), "…"];
+        const monitoredItemData = [node.displayName, node.nodeId.toString(), "…", formatRangeCell(null, node.eu)];
 
         this.monitoredItemsListData.push(monitoredItemData);
 
@@ -730,9 +812,10 @@ export class Model extends EventEmitter {
           } else if (enumStr) {
             node.valueAsString = enumStr;
           } else {
-            node.valueAsString = formatValueCell(dataValue.value, MONITORED_VALUE_WIDTH);
+            node.valueAsString = withUnit(formatValueCell(dataValue.value, MONITORED_VALUE_WIDTH), node.eu);
           }
           monitoredItemData[2] = node.valueAsString;
+          monitoredItemData[3] = formatRangeCell(dataValue.value, node.eu);
 
           this.emit("monitoredItemChanged", this.monitoredItemsListData, node, dataValue);
         });
@@ -1137,13 +1220,19 @@ export class Model extends EventEmitter {
     return null;
   }
 
-  private async getEURangeAndEngineeringUnitsMaybe(nodeId: NodeId): Promise<{ euRange?: string; engineeringUnits?: string }> {
+  /** the unit and range of a variable (EngineeringUnits and EURange properties), cached */
+  public async getEngineeringInfo(nodeId: NodeId): Promise<EngineeringInfo> {
+    const { unit, low, high } = await this.getEURangeAndEngineeringUnitsMaybe(nodeId);
+    return { unit, low, high };
+  }
+
+  private async getEURangeAndEngineeringUnitsMaybe(nodeId: NodeId): Promise<EUProperties> {
     const key = nodeId.toString();
     if (this.euPropertiesCache.has(key)) {
       return this.euPropertiesCache.get(key)!;
     }
 
-    const result: { euRange?: string; engineeringUnits?: string } = {};
+    const result: EUProperties = {};
 
     if (!this.session) {
       return result;
@@ -1171,6 +1260,10 @@ export class Model extends EventEmitter {
                 const val = dv.value.value;
                 if (typeof val === "object" && val !== null && "low" in val && "high" in val) {
                   result.euRange = `[ ${val.low}, ${val.high} ]`;
+                  if (typeof val.low === "number" && typeof val.high === "number") {
+                    result.low = val.low;
+                    result.high = val.high;
+                  }
                 }
               }
             } catch (e) {
@@ -1189,6 +1282,9 @@ export class Model extends EventEmitter {
                     result.engineeringUnits = val.displayName.text || val.displayName.toString();
                   } else if (val.displayName) {
                     result.engineeringUnits = val.displayName.toString();
+                  }
+                  if (result.engineeringUnits && result.engineeringUnits !== "null") {
+                    result.unit = result.engineeringUnits;
                   }
                 }
               }

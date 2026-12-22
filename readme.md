@@ -141,6 +141,8 @@ No more manually clicking and expanding deeply nested folders! Simply press `/` 
 
 ### 📈 Real-time Variable Monitoring & Subscriptions
 * Hit `m` on any Variable node to instantly subscribe and start monitoring it in real-time. Live transactions and updates stream directly into your Monitored Items panel.
+* Hit `m` on an **Object** (or a folder) to monitor its variables: `y` its own variables, `a` also those of its sub-objects (named by their path, such as `Pump.Speed`), `n` cancel. Properties such as `EURange` are left out, and at most 300 variables are added at once.
+* Variables with **engineering units** and an **EURange** (AnalogItems) show their unit next to the value and a gauge of where the value sits in its range: `5.882 bar  ▕█████▉    ▏ 0 … 10`. `▼` / `▲` flag a value below or above the range.
 * Values are shown by type: integers without decimals, dates in ISO 8601, arrays as `[3] 1, 2, 3`. Binary values (ByteString) are never written raw: they show as a summary such as `JPEG image · 33.5 kB · ffd8ffe0…`, and control characters in strings are replaced by `·`, so a value cannot garble the terminal.
 * Press `Enter` on a monitored item to open the **value inspector**: the full value, following live updates. A ByteString shows as a hex + ASCII dump (`h`), as UTF-8 text (`t`) or as Base64 (`b`). Arrays show one element per line, and structures in full. `p` pauses the live updates.
 * Press `u` in the Monitored Items panel to stop monitoring the selected row, or `u` in the tree to stop monitoring the selected node.

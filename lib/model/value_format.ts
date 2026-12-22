@@ -213,3 +213,46 @@ export function inspectorLines(variant: Variant | null | undefined, mode: Inspec
   }
   return [formatScalar(variant.dataType, variant.value, 4000)];
 }
+
+/** a number in a few significant digits: 0.000123, 1500, 3.14159 → 3.14159 */
+export function compactNumber(n: number): string {
+  if (!Number.isFinite(n)) return String(n);
+  return String(Number(n.toPrecision(6)));
+}
+
+const EIGHTHS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
+
+/**
+ * Where a value sits in its EURange, as a bar of `width` cells with ⅛ steps:
+ *   rangeGauge(25, 0, 100, 8) → "██      "
+ * Below the range: "▼" and an empty bar; above: a full bar and "▲".
+ */
+export function rangeGauge(value: number, low: number, high: number, width = 10): string {
+  if (!Number.isFinite(value) || !Number.isFinite(low) || !Number.isFinite(high) || high <= low) return "";
+  const ratio = (value - low) / (high - low);
+  const clamped = Math.min(1, Math.max(0, ratio));
+  const eighths = Math.round(clamped * width * 8);
+  const bar = ("█".repeat(Math.floor(eighths / 8)) + EIGHTHS[eighths % 8]).padEnd(width, " ");
+  return (ratio < 0 ? "▼" : " ") + "▕" + bar + "▏" + (ratio > 1 ? "▲" : " ");
+}
+
+/** the engineering information of a variable: EngineeringUnits and EURange properties */
+export interface EngineeringInfo {
+  unit?: string;
+  low?: number;
+  high?: number;
+}
+
+/** the Range column of the Monitored Items list: gauge and limits, "" when there is no usable EURange */
+export function formatRangeCell(variant: Variant | null | undefined, eu: EngineeringInfo | undefined, width = 10): string {
+  if (!eu || eu.low === undefined || eu.high === undefined) return "";
+  const limits = `${compactNumber(eu.low)} … ${compactNumber(eu.high)}`;
+  const value = variant && variant.arrayType === VariantArrayType.Scalar ? variant.value : undefined;
+  if (typeof value !== "number") return limits;
+  return `${rangeGauge(value, eu.low, eu.high, width)} ${limits}`;
+}
+
+/** the Value column with its unit: "23.456 °C" */
+export function withUnit(text: string, eu: EngineeringInfo | undefined): string {
+  return eu?.unit && text !== "null" ? `${text} ${eu.unit}` : text;
+}

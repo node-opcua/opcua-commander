@@ -13,6 +13,8 @@ import { EndpointViewer } from "./endpoint_viewer.js";
 import { MethodCallDialog } from "./method_call_dialog.js";
 import { ConnectionRecovery } from "./connection_recovery.js";
 import { ValueInspector } from "./value_inspector.js";
+import { ChoicePrompt } from "./choice_prompt.js";
+import { offerMonitorChildren } from "./monitor_children.js";
 import type { ConnectionFailure } from "../model/connection_diagnosis.js";
 import { securityBadgeTags } from "../security/security.js";
 import "../blessed-terminfo-fix.js";
@@ -88,6 +90,7 @@ export class View {
   private endpointViewer!: EndpointViewer;
   private methodDialog!: MethodCallDialog;
   private valueInspector!: ValueInspector;
+  private choicePrompt!: ChoicePrompt;
   private connectionRecovery!: ConnectionRecovery;
   public securityBadge!: blessed.Widgets.TextElement;
 
@@ -133,6 +136,7 @@ export class View {
     });
     this.methodDialog = new MethodCallDialog(this.screen, this.model);
     this.valueInspector = new ValueInspector(this.screen, this.model);
+    this.choicePrompt = new ChoicePrompt(this.screen);
     this.connectionRecovery = new ConnectionRecovery(this.screen, this.model, {
       onConnected: () => this._onReconnected(),
       onQuit: () => this._onExit(),
@@ -423,7 +427,7 @@ export class View {
    {bold}→ / +{/bold}     : Expand Node
    {bold}← / -{/bold}     : Collapse Node
    {bold}f / /{/bold}     : Find / Filter Nodes
-   {bold}m{/bold}         : Monitor Node
+   {bold}m{/bold}         : Monitor Node (on an object: its variables)
 
    {bold}{yellow-fg}Search Bar (when active){/yellow-fg}{/bold}
      {bold}F3{/bold}        : Next Search Match
@@ -724,7 +728,7 @@ export class View {
     const selected = (this.monitoredItemsList as any).selected;
     // the cells are shown with tags: braces in a name or a value must stay text
     const rows = monitoredItemsListData.map((row) => row.map((cell) => blessed.escape(String(cell))));
-    this.monitoredItemsList.setRows([["Name", "NodeId", "Value"], ...rows]);
+    this.monitoredItemsList.setRows([["Name", "NodeId", "Value", "Range"], ...rows]);
     if (selected && monitoredItemsListData.length) {
       this.monitoredItemsList.select(Math.min(selected, monitoredItemsListData.length));
     }
@@ -854,6 +858,7 @@ export class View {
           this.endpointViewer?.isOpen ||
           this.methodDialog?.isOpen ||
           this.valueInspector?.isOpen ||
+          this.choicePrompt?.isOpen ||
           this.connectionRecovery?.isOpen ||
           this.screen.focused === this.filterInputElement
         ) {
@@ -1309,8 +1314,23 @@ export class View {
 
   private async _onMonitoredSelectedItem() {
     const treeItem = this.tree.getSelectedItem();
-    if (this.model.isMonitored(treeItem.node.nodeId)) {
-      console.log(" Already monitoring ", treeItem.node.nodeId.toString());
+    const node = treeItem?.node;
+    if (!node) return;
+    // an object (or a folder) has no value: offer to monitor its variables instead
+    if (node.nodeClass === undefined || node.nodeClass === NodeClass.Object) {
+      try {
+        await offerMonitorChildren(this.model, this.choicePrompt, node);
+      } catch (err) {
+        console.log("cannot list the variables of", node.displayName, (err as Error).message);
+      }
+      return;
+    }
+    if (node.nodeClass !== NodeClass.Variable) {
+      console.log(` only variables and objects can be monitored: ${node.displayName} is a ${NodeClass[node.nodeClass]}`);
+      return;
+    }
+    if (this.model.isMonitored(node.nodeId)) {
+      console.log(" Already monitoring ", node.nodeId.toString());
       return;
     }
     await this.model.monitor_item(treeItem);
