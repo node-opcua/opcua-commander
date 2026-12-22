@@ -16,6 +16,7 @@ import {
   AttributeIds,
   browseAll,
   BrowseDirection,
+  ClientAlarm,
   ClientAlarmList,
   ClientMonitoredItem,
   ClientSession,
@@ -109,6 +110,18 @@ export interface MethodCallOutcome {
   durationMs: number;
 }
 
+/** "BadIdentityTokenRejected (0x80210000)…" → the status name and its description when known */
+export function activationFailureReason(err: Error): string {
+  const message = err.message ?? String(err);
+  const name = message.match(/Bad[A-Za-z]+/)?.[0];
+  if (!name) return message.trim();
+  const description = (StatusCodes as unknown as Record<string, StatusCode | undefined>)[name]?.description;
+  return description ? `${name}: ${description}` : name;
+}
+
+/** what can be done to an alarm from the Alarms panel */
+export type AlarmAction = "acknowledge" | "confirm" | "comment";
+
 /** the health of the connection, for the status dot */
 export type ConnectionStateKind = "connecting" | "connected" | "no-keepalive" | "reconnecting" | "disconnected";
 export interface ConnectionState {
@@ -167,36 +180,54 @@ export function makeUserIdentity(argv: any): UserIdentityInfo {
       password: argv.password,
     };
   } else if (argv.userCertificate && argv.userCertificatePrivateKey) {
-    if (!fs.existsSync(argv.userCertificate)) {
-      throw new Error("Cannot find user certificate file: " + argv.userCertificate);
-    }
-    if (!fs.existsSync(argv.userCertificatePrivateKey)) {
-      throw new Error("Cannot find user certificate private key file: " + argv.userCertificatePrivateKey);
-    }
-    const certificateData = readCertificate(argv.userCertificate);
-    const privateKeyPEM = fs.readFileSync(argv.userCertificatePrivateKey, "utf-8");
-    const privateKey = readPrivateKey(argv.userCertificatePrivateKey);
-
-    // verify certificate and private key
-    if (!certificateMatchesPrivateKey(certificateData, privateKey)) {
-      throw new Error("User certificate and private key do not match!");
-    }
-
-    const certInfo = exploreCertificate(certificateData);
-    const formatX500Name = (name: any) => Object.entries(name).map(([k, v]) => `${k}=${v}`).join(", ");
+    const { identity, subject, issuer, validity } = loadCertificateIdentity(argv.userCertificate, argv.userCertificatePrivateKey);
     console.log(cyan("Using User Certificate:"));
-    console.log(cyan("  subject:  "), green(formatX500Name(certInfo.tbsCertificate.subject)));
-    console.log(cyan("  issuer:   "), green(formatX500Name(certInfo.tbsCertificate.issuer)));
-    console.log(cyan("  validity: "), green(certInfo.tbsCertificate.validity.notBefore.toISOString() + " - " + certInfo.tbsCertificate.validity.notAfter.toISOString()));
-
-    userIdentity = {
-      type: UserTokenType.Certificate,
-      certificateData,
-      privateKey: privateKeyPEM,
-    };
+    console.log(cyan("  subject:  "), green(subject));
+    console.log(cyan("  issuer:   "), green(issuer));
+    console.log(cyan("  validity: "), green(validity));
+    userIdentity = identity;
   }
   return userIdentity;
 }
+
+/**
+ * Read an X509 user certificate and its private key (PEM or DER) for an
+ * X509IdentityToken. Throws a readable error when a file is missing or when
+ * the key does not belong to the certificate.
+ */
+export function loadCertificateIdentity(
+  certificateFile: string,
+  privateKeyFile: string
+): { identity: UserIdentityInfo; subject: string; issuer: string; validity: string } {
+  if (!fs.existsSync(certificateFile)) {
+    throw new Error("Cannot find user certificate file: " + certificateFile);
+  }
+  if (!fs.existsSync(privateKeyFile)) {
+    throw new Error("Cannot find user certificate private key file: " + privateKeyFile);
+  }
+  const certificateData = readCertificate(certificateFile);
+  const privateKeyPEM = fs.readFileSync(privateKeyFile, "utf-8");
+  const privateKey = readPrivateKey(privateKeyFile);
+  if (!certificateMatchesPrivateKey(certificateData, privateKey)) {
+    throw new Error("User certificate and private key do not match!");
+  }
+  const certInfo = exploreCertificate(certificateData);
+  // the parsed name also carries its raw entries: keep the named, readable parts only
+  const formatX500Name = (name: any) =>
+    Object.entries(name)
+      .filter(([, v]) => typeof v === "string" || typeof v === "number")
+      .map(([k, v]) => `${k}=${v}`)
+      .join(", ");
+  return {
+    identity: { type: UserTokenType.Certificate, certificateData, privateKey: privateKeyPEM },
+    subject: formatX500Name(certInfo.tbsCertificate.subject),
+    issuer: formatX500Name(certInfo.tbsCertificate.issuer),
+    validity: certInfo.tbsCertificate.validity.notBefore.toISOString() + " - " + certInfo.tbsCertificate.validity.notAfter.toISOString(),
+  };
+}
+
+/** the outcome of a user switch: on refusal the session keeps the previous user */
+export type SwitchUserResult = { ok: true } | { ok: false; reason: string };
 
 export interface Model {
   on(eventName: "connectionError", eventHandler: (err: Error) => void): this;
@@ -205,6 +236,7 @@ export interface Model {
   on(eventName: "monitoredItemChanged", eventHandler: (monitoredItemsListData: any, node: any, dataValue: DataValue) => void): this;
   on(eventName: "nodeChanged", eventHandler: (nodeId: NodeId) => void): this;
   on(eventName: "connectionStateChanged", eventHandler: (state: ConnectionState) => void): this;
+  on(eventName: "userChanged", eventHandler: (identity: string) => void): this;
 }
 
 const hasComponentNodeId = resolveNodeId("HasComponent").toString();
@@ -908,6 +940,76 @@ export class Model extends EventEmitter {
       this.clientAlarms.purgeUnusedAlarms();
       this.emit("alarmChanged", this.clientAlarms);
     });
+  }
+
+  /** the user the session runs as: "Anonymous", "UserName operator", "X509 certificate" */
+  public get currentUser(): string {
+    return describeUserIdentity(this.userIdentity);
+  }
+
+  /** the user token types the endpoint of the session accepts (Anonymous, UserName, Certificate, IssuedToken) */
+  public acceptedUserTokenTypes(): UserTokenType[] {
+    const endpoint = (this.session as any)?.endpoint ?? (this.client as any)?.endpoint;
+    const tokens: { tokenType: UserTokenType }[] = endpoint?.userIdentityTokens ?? [];
+    return [...new Set(tokens.map((t) => t.tokenType))];
+  }
+
+  /**
+   * Re-activate the session as another user (OPC UA ActivateSession), without
+   * a new connection: subscriptions and monitored items stay. When the server
+   * refuses the new identity, the session keeps the previous one and the
+   * reason (BadIdentityTokenRejected, BadUserAccessDenied, …) is returned.
+   */
+  public async switchUser(identity: UserIdentityInfo): Promise<SwitchUserResult> {
+    const session = this.session as any;
+    if (!session || !this.client) {
+      return { ok: false, reason: "not connected" };
+    }
+    const previous = session.userIdentityInfo;
+    try {
+      const client = session._client ?? this.client;
+      if (typeof client._activateSession === "function") {
+        // the activation changeUser() wraps: it keeps the server's reason, which changeUser turns into BadUserAccessDenied
+        await new Promise<void>((resolve, reject) => client._activateSession(session, identity, (err: Error | null) => (err ? reject(err) : resolve())));
+      } else {
+        const status: StatusCode = await session.changeUser(identity);
+        if (!status.isGood()) throw new Error(status.name);
+      }
+    } catch (err) {
+      session.userIdentityInfo = previous;
+      return { ok: false, reason: activationFailureReason(err as Error) };
+    }
+    session.userIdentityInfo = identity;
+    // a reconnection after this re-activates the session as the new user too
+    this.userIdentity = identity;
+    console.log(chalk.green("✔ now running as " + this.currentUser));
+    this.emit("userChanged", this.currentUser);
+    return { ok: true };
+  }
+
+  /** the alarms and conditions received so far (one per condition) */
+  public alarms(): ClientAlarm[] {
+    return this.clientAlarms.alarms();
+  }
+
+  /**
+   * Acknowledge, confirm or comment an alarm (OPC UA Part 9 Acknowledge, Confirm
+   * and AddComment methods), with an optional comment. Resolves with the status
+   * code of the method call: Good, or why the server refused it
+   * (BadConditionBranchAlreadyAcked, BadConditionBranchAlreadyConfirmed, BadUserAccessDenied, …).
+   */
+  public async alarmAction(alarm: ClientAlarm, action: AlarmAction, comment: string): Promise<StatusCode> {
+    if (!this.session) {
+      return StatusCodes.BadSessionIdInvalid;
+    }
+    switch (action) {
+      case "acknowledge":
+        return await alarm.acknowledge(this.session, comment);
+      case "confirm":
+        return await alarm.confirm(this.session, comment);
+      case "comment":
+        return await this.session.addCommentCondition(alarm.conditionId, alarm.eventId, comment);
+    }
   }
 
   /**

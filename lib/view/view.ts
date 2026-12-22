@@ -3,11 +3,14 @@ import { format, callbackify } from "util";
 import chalk from "chalk";
 
 import { TreeItem } from "../widget/tree_item.js";
-import { ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNodeId, VariantArrayType } from "node-opcua-client";
+import { ClientAlarm, ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNodeId, VariantArrayType } from "node-opcua-client";
+import type { AlarmAction } from "../model/model.js";
 
 import { Tree } from "../widget/widget_tree.js";
 import { Model, NodeChild } from "../model/model.js";
-import { updateAlarmBox } from "./alarm_box.js";
+import { ALARM_HEADERS, alarmState, availableAlarmActions, updateAlarmBox } from "./alarm_box.js";
+import { TextPrompt } from "./text_prompt.js";
+import { openSwitchUser, SwitchUserMemory } from "./switch_user.js";
 import { w } from "../utils/utils.js";
 import { EndpointViewer } from "./endpoint_viewer.js";
 import { MethodCallDialog } from "./method_call_dialog.js";
@@ -17,6 +20,8 @@ import { ChoicePrompt } from "./choice_prompt.js";
 import { offerMonitorChildren } from "./monitor_children.js";
 import { fitColumns, updateListTableRows } from "../widget/listtable_update.js";
 import { connectionStatusTags, statusIsTicking } from "./connection_status.js";
+
+const ALARM_LABEL = " {bold}Alarms - Conditions{/bold} {gray-fg}[Enter] acknowledge / confirm / comment{/gray-fg} ";
 
 /** the selected row of the Monitored Items list, with and without the keyboard */
 const SELECTED_FOCUSED = { bg: "blue", fg: "white", bold: true };
@@ -69,7 +74,6 @@ let refreshTimer: NodeJS.Timeout | null = null;
 
 export class View {
   private monitoredItemsList: any;
-  private $headers: string[] = [];
 
   public screen!: blessed.Widgets.Screen;
   public area1!: blessed.Widgets.BoxElement;
@@ -100,6 +104,11 @@ export class View {
   private methodDialog!: MethodCallDialog;
   private valueInspector!: ValueInspector;
   private choicePrompt!: ChoicePrompt;
+  private textPrompt!: TextPrompt;
+  /** the last user name and certificate files typed in the switch-user dialog */
+  private switchUserMemory: SwitchUserMemory = {};
+  /** the alarms in the order of the rows of the Alarms panel */
+  private _alarmRows: ClientAlarm[] = [];
   private _monitoredRefreshTimer?: NodeJS.Timeout;
   private _statusTicker?: NodeJS.Timeout;
   private connectionRecovery!: ConnectionRecovery;
@@ -148,6 +157,7 @@ export class View {
     this.methodDialog = new MethodCallDialog(this.screen, this.model);
     this.valueInspector = new ValueInspector(this.screen, this.model);
     this.choicePrompt = new ChoicePrompt(this.screen);
+    this.textPrompt = new TextPrompt(this.screen);
     this.connectionRecovery = new ConnectionRecovery(this.screen, this.model, {
       onConnected: () => this._onReconnected(),
       onQuit: () => this._onExit(),
@@ -425,12 +435,13 @@ export class View {
    {bold}w{/bold}         : Write Value
    {bold}k{/bold}         : Call Method
    {bold}s{/bold}         : Show Statistics
-   {bold}a{/bold}         : Toggle Alarms
+   {bold}a{/bold}         : Toggle Alarms (Enter on an alarm: acknowledge / confirm / comment)
    {bold}r{/bold}         : Toggle Reference / Attribute view
    {bold}[{/bold}         : History Back
    {bold}]{/bold}         : History Forward
    {bold}h{/bold}         : Toggle Subtype Mode
    {bold}e{/bold}         : Endpoint Viewer (RSA / ECC / PQC security)
+   {bold}i{/bold}         : Switch User (anonymous / user name / X509) on the open session
    {bold}q / x{/bold}     : Exit Application
 
  {bold}{yellow-fg}Tree Explorer{/yellow-fg}{/bold}
@@ -866,6 +877,7 @@ export class View {
     this.area2.append(this.securityBadge);
     this._renderStatusBadge();
     this.model.on("connectionStateChanged", () => this._renderStatusBadge());
+    this.model.on("userChanged", () => this._renderStatusBadge());
   }
 
   /** the connection status dot, then the security badge, on the Info border */
@@ -874,7 +886,7 @@ export class View {
     const info = this.model.getConnectionInfo();
     const state = this.model.connectionState;
     this.securityBadge.setContent(
-      ` ${connectionStatusTags(state)}  ${securityBadgeTags(info.securityMode, info.securityPolicy)} {gray-fg}[e] endpoints{/gray-fg} `
+      ` ${connectionStatusTags(state)}  ${securityBadgeTags(info.securityMode, info.securityPolicy)}  {gray-fg}as{/gray-fg} {cyan-fg}${blessed.escape(this.model.currentUser)}{/cyan-fg} {gray-fg}[i] user  [e] endpoints{/gray-fg} `
     );
     // while reconnecting, the elapsed time counts up: redraw every second
     if (statusIsTicking(state) && !this._statusTicker) {
@@ -920,6 +932,7 @@ export class View {
           this.methodDialog?.isOpen ||
           this.valueInspector?.isOpen ||
           this.choicePrompt?.isOpen ||
+          this.textPrompt?.isOpen ||
           this.connectionRecovery?.isOpen ||
           this.screen.focused === this.filterInputElement
         ) {
@@ -964,6 +977,10 @@ export class View {
             this._onToggleAlarmWindows();
           }
         }),
+      },
+      User: {
+        keys: ["i"],
+        callback: guard(() => this._onSwitchUser()),
       },
       Call: {
         keys: ["k"],
@@ -1302,8 +1319,7 @@ export class View {
       parent: this.area1,
       tags: true,
       fg: "green",
-      // label: "{bold}{cyan-fg}Alarms - Conditions {/cyan-fg}{/bold} ",
-      label: "Alarms - Conditions",
+      label: ALARM_LABEL,
       top: "top+6",
       left: "left+2",
       width: "100%-10",
@@ -1312,30 +1328,85 @@ export class View {
       border: "line",
       scrollbar: scrollbar,
       noCellBorders: false,
-      style: { ...style }!,
-      align : "left"
+      // a listtable takes the selected row's style from style.cell.selected
+      style: { ...style, header: { fg: "cyan", bold: true }, cell: { selected: { ...SELECTED_FOCUSED } } },
+      align: "left",
     });
-
-    this.$headers = [
-      "EventType",
-      "ConditionId",
-      "SourceName",
-      // "BranchId",
-      // "EventId",
-      "Message",
-      "Severity",
-      //"Enabled?", "Active?",  "Acked?", "Confirmed?", "Retain",
-      "E!AC",
-      "Comment",
-    ];
-
-    const data = [this.$headers];
-
-    this.alarmBox.setData(data);
+    this.alarmBox.setData([ALARM_HEADERS]);
 
     this.model.installAlarmMonitoring();
-    this.model.on("alarmChanged", (list: ClientAlarmList) => updateAlarmBox(list, this.alarmBox!, this.$headers, this.model));
+    this.model.on("alarmChanged", () => void this._refreshAlarmBox());
+    this.alarmBox.key(["enter"], () => void this._onAlarmAction());
+    this.alarmBox.on("resize", () => void this._refreshAlarmBox());
     this.alarmBox.focus();
+  }
+
+  /** [i]: re-activate the session as another user */
+  private _onSwitchUser() {
+    openSwitchUser(this.model, this.choicePrompt, this.textPrompt, this.switchUserMemory, () => this._renderStatusBadge());
+  }
+
+  /** redraw the Alarms panel, keeping the selected alarm */
+  private async _refreshAlarmBox() {
+    if (!this.alarmBox) return;
+    const selected = this._alarmRows[((this.alarmBox as any).selected ?? 1) - 1];
+    this._alarmRows = await updateAlarmBox(this.model.alarms(), this.alarmBox, this.model, selected?.conditionId.toString());
+  }
+
+  /** Enter on an alarm: acknowledge, confirm or comment it */
+  private async _onAlarmAction() {
+    if (!this.alarmBox) return;
+    const alarm = this._alarmRows[((this.alarmBox as any).selected ?? 1) - 1];
+    if (!alarm) return;
+    const name = await this.model.getBrowseNameMaybe(alarm.conditionId).catch(() => alarm.conditionId.toString());
+    const actions = availableAlarmActions(alarm);
+    if (actions.length === 0) {
+      console.log(`${name} is disabled: it cannot be acknowledged, confirmed or commented`);
+      return;
+    }
+    const state = alarmState(alarm);
+    const label: Record<AlarmAction, { key: string; text: string }> = {
+      acknowledge: { key: "a", text: "acknowledge" },
+      confirm: { key: "c", text: "confirm" },
+      comment: { key: "t", text: "add a comment" },
+    };
+    const ask = (action: AlarmAction) => () =>
+      this.textPrompt.open({
+        title: `${label[action].text[0].toUpperCase()}${label[action].text.slice(1)} ${name}`,
+        label: action === "comment" ? "Comment" : "Comment {gray-fg}(optional){/gray-fg}",
+        required: action === "comment",
+        submitLabel: label[action].text,
+        onSubmit: (comment) => this._runAlarmAction(alarm, name, action, comment),
+      });
+    const message = String((alarm.fields as any).message?.value?.text ?? "");
+    this.choicePrompt.open(
+      "Alarm",
+      [
+        `{bold}${blessed.escape(String(name))}{/bold}  ${state.active ? "{light-red-fg}active{/light-red-fg}" : "inactive"}` +
+          (state.hasAck ? `, ${state.acked ? "acknowledged" : "{yellow-fg}not acknowledged{/yellow-fg}"}` : "") +
+          (state.hasConfirm && state.acked ? `, ${state.confirmed ? "confirmed" : "{yellow-fg}not confirmed{/yellow-fg}"}` : ""),
+        `{gray-fg}${blessed.escape(message.replace(/\s+/g, " ").slice(0, 100))}{/gray-fg}`,
+      ],
+      [...actions.map((action) => ({ key: label[action].key, label: label[action].text, run: ask(action) })), { key: "escape", label: "cancel" }]
+    );
+  }
+
+  private async _runAlarmAction(alarm: ClientAlarm, name: string, action: AlarmAction, comment: string) {
+    const done = { acknowledge: "acknowledged", confirm: "confirmed", comment: "commented" }[action];
+    try {
+      const status = await this.model.alarmAction(alarm, action, comment);
+      if (status.isGood()) {
+        console.log(chalk.green(`✔ ${name} ${done}`) + (comment ? ` - "${comment}"` : ""));
+        this.alarmBox?.setLabel(`${ALARM_LABEL} {green-fg}✔ ${blessed.escape(String(name))} ${done}{/green-fg} `);
+      } else {
+        console.log(chalk.red(`✖ ${name} not ${done}: ${status.name}`) + chalk.gray(` ${status.description}`));
+        this.alarmBox?.setLabel(`${ALARM_LABEL} {red-fg}✖ ${blessed.escape(String(name))} not ${done}: ${status.name}{/red-fg} `);
+      }
+    } catch (err) {
+      console.log(chalk.red(`✖ ${name} not ${done}: ${(err as Error).message}`));
+      this.alarmBox?.setLabel(`${ALARM_LABEL} {red-fg}✖ not ${done}: ${blessed.escape((err as Error).message)}{/red-fg} `);
+    }
+    this.screen.render();
   }
 
   private hide_alarm_windows() {

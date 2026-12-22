@@ -15,10 +15,10 @@ import { truncate } from "../model/value_format.js";
 
 /**
  * Cut the cells so the table fits in `width` characters (borders included).
- * `minWidths` are the narrowest widths a column is cut to; the last column is
- * cut last of all.
+ * `minWidths` are the narrowest widths a column is cut to. The `keep` columns
+ * (by default the last one) are cut only when no other column can be.
  */
-export function fitColumns(rows: string[][], width: number, minWidths: number[] = []): string[][] {
+export function fitColumns(rows: string[][], width: number, minWidths: number[] = [], keep?: number[]): string[][] {
   if (rows.length === 0) return rows;
   const columns = Math.max(...rows.map((r) => r.length));
   const natural = Array.from({ length: columns }, (_, i) => Math.max(0, ...rows.map((r) => [...(r[i] ?? "")].length)));
@@ -26,16 +26,20 @@ export function fitColumns(rows: string[][], width: number, minWidths: number[] 
   const available = width - 2 - (columns + 1);
   const widths = [...natural];
   const total = () => widths.reduce((a, b) => a + b, 0);
-  // shrink the widest column that can still shrink, one character at a time; the last column only when nothing else can
-  while (total() > available) {
+  const kept = new Set(keep ?? [columns - 1]);
+  const widest = (columnsToTry: number[], floor: (i: number) => number) => {
     let candidate = -1;
-    for (let i = 0; i < columns - 1; i++) {
-      if (widths[i] > (minWidths[i] ?? 8) && (candidate < 0 || widths[i] > widths[candidate])) candidate = i;
+    for (const i of columnsToTry) {
+      if (widths[i] > floor(i) && (candidate < 0 || widths[i] > widths[candidate])) candidate = i;
     }
-    if (candidate < 0) {
-      if (widths[columns - 1] > 0) candidate = columns - 1;
-      else break;
-    }
+    return candidate;
+  };
+  const all = Array.from({ length: columns }, (_, i) => i);
+  // shrink the widest column that can still shrink, one character at a time; the kept columns only when nothing else can
+  while (total() > available) {
+    let candidate = widest(all.filter((i) => !kept.has(i)), (i) => minWidths[i] ?? 8);
+    if (candidate < 0) candidate = widest([...kept], () => 0);
+    if (candidate < 0) break;
     widths[candidate]--;
   }
   if (widths.every((w, i) => w >= natural[i])) return rows;

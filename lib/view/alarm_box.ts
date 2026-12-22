@@ -1,109 +1,132 @@
-import { Widgets } from "blessed";
-import { ClientAlarmList, EventStuff, NodeId } from "node-opcua-client";
-import wrap from "wordwrap";
-import truncate from "cli-truncate";
+/**
+ * The Alarms - Conditions panel (key [a]): one row per condition, its state in
+ * words, and what can be done to it (acknowledge, confirm, comment).
+ */
+import blessed, { Widgets } from "blessed";
+import { ClientAlarm, NodeId } from "node-opcua-client";
+import type { AlarmAction } from "../model/model.js";
+import { printable } from "../model/value_format.js";
+import { fitColumns, updateListTableRows } from "../widget/listtable_update.js";
+
+export const ALARM_HEADERS = ["EventType", "Condition", "Source", "Message", "Severity", "State", "Comment"];
 
 const blessedColors = [
   "white", "cyan", "green", "yellow", "magenta", "blue", "red",
-  "light-cyan", "light-green", "light-yellow", "light-magenta", "light-blue", "light-red"
+  "light-cyan", "light-green", "light-yellow", "light-magenta", "light-blue", "light-red",
 ];
 
-function formatNodeIdWithColor(nodeId: NodeId, browseName: string): string {
-  const ns = nodeId.namespace;
-  const color = blessedColors[ns % blessedColors.length];
-  return `{${color}-fg}${browseName}{/${color}-fg}`;
+/** the state of a condition, read from its event fields */
+export interface AlarmState {
+  enabled: boolean;
+  active: boolean;
+  /** the condition can be acknowledged (AcknowledgeableConditionType and subtypes) */
+  hasAck: boolean;
+  acked: boolean;
+  /** the condition can be confirmed (optional ConfirmedState) */
+  hasConfirm: boolean;
+  confirmed: boolean;
 }
 
-async function resolveValue(value: any, model?: any): Promise<string> {
-  if (value === null || value === undefined) {
-    return "";
-  }
-  if (value instanceof NodeId) {
-    const browseName = model ? await model.getBrowseNameMaybe(value) : value.toString();
-    return formatNodeIdWithColor(value, browseName);
-  }
-  if (typeof value === "object") {
-    if (value.value instanceof NodeId) {
-      const browseName = model ? await model.getBrowseNameMaybe(value.value) : value.value.toString();
-      return formatNodeIdWithColor(value.value, browseName);
-    }
-  }
-  return value.toString();
+function twoState(field: any): boolean | undefined {
+  const id = field?.id?.value;
+  return typeof id === "boolean" ? id : undefined;
 }
 
-function ellipsys(a: any) {
-  if (!a) {
-    return "";
-  }
-  return truncate(a, 20, { position: "middle" });
-}
-function formatMultiline(s: string | null | undefined, width: number): string[] {
-  if (!s) {
-    return [""];
-  }
-  return wrap(80)(s).split("\n");
-}
-function n(a: any) {
-  if (a === null || a === undefined) {
-    return "";
-  }
-  return a.toString();
-}
-function f(flag: boolean): string {
-  return flag ? "X" : "_";
-}
-export async function updateAlarmBox(
-  clientAlarms: ClientAlarmList,
-  alarmBox: Widgets.ListTableElement,
-  headers: any,
-  model?: any
-) {
-  const data = [headers];
-
-  for (const alarm of clientAlarms.alarms()) {
-    const fields = alarm.fields as any;
-    const isEnabled = fields.enabledState && fields.enabledState.id && fields.enabledState.id.value;
-
-    const sourceNameRaw = fields.sourceName && fields.sourceName.value ? fields.sourceName.value : "";
-    const sourceName = await resolveValue(sourceNameRaw, model);
-
-    const message = fields.message && fields.message.value ? (fields.message.value.text || fields.message.value.toString()) : "";
-    const m = formatMultiline(message, 80);
-    for (let i = 0; i < m.length; i++) {
-      const aa = m[i];
-      if (i === 0) {
-        data.push([
-          await resolveValue(alarm.eventType, model),
-          await resolveValue(alarm.conditionId, model),
-          sourceName,
-          // fields.branchId.value.toString(),
-          // ellipsys(alarm.eventId.toString("hex")),
-          isEnabled ? aa : "-",
-          isEnabled ? (fields.severity ? fields.severity.value + " (" + fields.lastSeverity.value + ")" : "?") : "-",
-          f(isEnabled) +
-            (isEnabled ? f(fields.activeState.id.value) : "-") +
-            (isEnabled ? f(fields.ackedState.id.value) : "-") +
-            (isEnabled ? f(fields.confirmedState.id.value) : "-"),
-          // (isEnabled ? f(fields.retain.value) : "-"),
-          isEnabled ? (fields.comment && fields.comment.value ? ellipsys(fields.comment.value.text) : "") : "-",
-        ]);
-      } else {
-        data.push([
-          "",
-          "",
-          "",
-          // fields.branchId.value.toString(),
-          // ellipsys(alarm.eventId.toString("hex")),
-          isEnabled ? aa : "-",
-          isEnabled ? "" : "-",
-          "",
-          // (isEnabled ? f(fields.retain.value) : "-"),
-          "",
-        ]);
-      }
-    }
-  }
-  alarmBox.setRows(data);
-  alarmBox.screen.render();
+export function alarmState(alarm: ClientAlarm): AlarmState {
+  const fields = alarm.fields as any;
+  const enabled = twoState(fields.enabledState);
+  const acked = twoState(fields.ackedState);
+  const confirmed = twoState(fields.confirmedState);
+  return {
+    enabled: enabled !== false,
+    active: twoState(fields.activeState) === true,
+    hasAck: acked !== undefined,
+    acked: acked === true,
+    hasConfirm: confirmed !== undefined,
+    confirmed: confirmed === true,
+  };
 }
 
+/** what the user can do to the alarm now */
+export function availableAlarmActions(alarm: ClientAlarm): AlarmAction[] {
+  const state = alarmState(alarm);
+  if (!state.enabled) return [];
+  const actions: AlarmAction[] = [];
+  if (state.hasAck && !state.acked) actions.push("acknowledge");
+  if (state.hasConfirm && state.acked && !state.confirmed) actions.push("confirm");
+  actions.push("comment");
+  return actions;
+}
+
+/** "active · UNACKED", "inactive · acked · UNCONFIRMED", "disabled" — and its colour */
+export function alarmStateText(state: AlarmState): { text: string; color: string } {
+  if (!state.enabled) return { text: "disabled", color: "gray" };
+  const parts = [state.active ? "active" : "inactive"];
+  if (state.hasAck) parts.push(state.acked ? "acked" : "UNACKED");
+  if (state.hasConfirm && state.acked) parts.push(state.confirmed ? "confirmed" : "UNCONFIRMED");
+  const waiting = (state.hasAck && !state.acked) || (state.hasConfirm && state.acked && !state.confirmed);
+  const color = state.active && waiting ? "light-red" : waiting ? "yellow" : state.active ? "light-yellow" : "gray";
+  return { text: parts.join(" · "), color };
+}
+
+/** text of a LocalizedText / Variant field, or "" (never "locale=null text=null") */
+function fieldText(field: any): string {
+  const value = field?.value;
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object" && "text" in value) return value.text ?? "";
+  return String(value);
+}
+
+async function nodeName(value: any, model?: { getBrowseNameMaybe(n: NodeId): Promise<string> }): Promise<string> {
+  const nodeId = value instanceof NodeId ? value : value?.value instanceof NodeId ? value.value : undefined;
+  if (!nodeId) return value === null || value === undefined ? "" : String(value?.value ?? value);
+  return model ? await model.getBrowseNameMaybe(nodeId) : nodeId.toString();
+}
+
+function nodeColor(value: any): string | undefined {
+  const nodeId = value instanceof NodeId ? value : value?.value instanceof NodeId ? value.value : undefined;
+  return nodeId ? blessedColors[nodeId.namespace % blessedColors.length] : undefined;
+}
+
+/** one row per alarm: plain text cells, and the colour of each cell */
+export async function alarmRow(alarm: ClientAlarm, model?: any): Promise<{ cells: string[]; colors: (string | undefined)[] }> {
+  const fields = alarm.fields as any;
+  const state = alarmState(alarm);
+  const stateText = alarmStateText(state);
+  const severity = fields.severity?.value;
+  const message = printable(fieldText(fields.message).replace(/\s*[\r\n]+\s*/g, " "));
+  const cells = [
+    await nodeName(alarm.eventType, model),
+    await nodeName(alarm.conditionId, model),
+    await nodeName(fields.sourceName, model),
+    state.enabled ? message : "-",
+    state.enabled && severity !== undefined && severity !== null ? String(severity) : "-",
+    stateText.text,
+    state.enabled ? printable(fieldText(fields.comment)) : "-",
+  ];
+  const colors = [nodeColor(alarm.eventType), nodeColor(alarm.conditionId), undefined, undefined, undefined, stateText.color, undefined];
+  return { cells: cells.map((c) => printable(c)), colors };
+}
+
+/**
+ * Show the alarms in the panel, one row each, keeping the selected alarm (by
+ * ConditionId). Returns the alarms in row order, for the actions on the selected row.
+ */
+export async function updateAlarmBox(alarms: ClientAlarm[], alarmBox: Widgets.ListTableElement, model?: any, selectedConditionId?: string): Promise<ClientAlarm[]> {
+  const rows = await Promise.all(alarms.map((alarm) => alarmRow(alarm, model)));
+  const table = alarmBox as any;
+  if (table.detached) return alarms;
+  // the severity and the state stay whole: they say what to do
+  const fitted = fitColumns([ALARM_HEADERS, ...rows.map((r) => r.cells)], (table.width as number) || 120, [10, 10, 10, 20, 8, 12, 10], [4, 5]);
+  const tagged = fitted.map((row, r) =>
+    row.map((cell, c) => {
+      const color = r > 0 ? rows[r - 1].colors[c] : undefined;
+      const text = blessed.escape(cell);
+      return color ? `{${color}-fg}${text}{/${color}-fg}` : text;
+    })
+  );
+  const index = selectedConditionId ? alarms.findIndex((a) => a.conditionId.toString() === selectedConditionId) : -1;
+  updateListTableRows(table, tagged, index >= 0 ? index : undefined);
+  table.screen.render();
+  return alarms;
+}

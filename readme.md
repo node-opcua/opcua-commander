@@ -155,6 +155,18 @@ A dot on the top right of the Info panel, next to the security badge, shows the 
 * 🟠 `● connecting…`, `● no answer 12s` (keep-alives are missing), `● reconnecting #3 45s` (the connection was lost; node-opcua is retrying, attempt 3, for 45 s)
 * 🔴 `● disconnected`
 
+### 🚨 Alarms & Conditions: Acknowledge, Confirm, Comment (New!)
+Press **`a`** to open the Alarms panel: one row per condition, with its event type, source, message, severity and its state in words (`active · UNACKED`, `inactive · acked · UNCONFIRMED`, `disabled`), coloured by what it waits for.
+* Select an alarm and press **`Enter`**: a menu offers only what its state allows — **`a`** acknowledge, **`c`** confirm (when the condition has a ConfirmedState and is acknowledged), **`t`** add a comment.
+* Then type a comment (optional for acknowledge and confirm) and press `Enter`. The result shows on the panel border and in the log: `✔ LevelAlarm acknowledged`, or why the server refused it (`BadConditionBranchAlreadyAcked`, `BadUserAccessDenied`, …).
+* The selection stays on the same alarm while new events arrive.
+
+### 👤 Switch User on the Open Session (New!)
+Press **`i`** to run the session as another user without reconnecting (OPC UA ActivateSession): subscriptions and monitored items stay.
+* The dialog offers only the identity types the endpoint accepts: **`a`** anonymous, **`u`** user name and password (the password is masked), **`c`** X509 certificate and private key files (PEM or DER, `~` allowed).
+* The Info border shows who the session runs as (`as UserName operator`).
+* When the server refuses the new identity, the session keeps the previous one and the reason is shown (`BadIdentityTokenRejected`, `BadUserAccessDenied`, …), with **`r`** to try again.
+
 ### ⚡ Method Calls (New!)
 Select a method in the tree and press **`k`**: a dialog shows one field per input argument, with its data type, description and what to type.
 * Values are checked as you type: `300` for a `Byte` or `abc` for a `Double` is flagged before anything is sent.
@@ -259,6 +271,15 @@ On the first ECC connection the server rejects the unknown client certificate: m
 * **`Arrow Up / Down`, `PageUp / PageDown`, `g` / `G`**: Scroll.
 * **`p`**: Pause / resume the live updates.
 * **`Escape`, `q` or `Enter`**: Close.
+
+### Switch User (`i`)
+* **`a`** / **`u`** / **`c`**: Anonymous, user name and password, or X509 certificate (only those the endpoint accepts).
+* **`Enter`**: Next field, then switch. **`Ctrl-U`** clears the field. **`Esc`**: Cancel.
+
+### Alarms Panel (`a`)
+* **`Arrow Up / Down`**: Select an alarm.
+* **`Enter`**: Acknowledge (`a`), confirm (`c`) or comment (`t`) the selected alarm, then type a comment and press `Enter`.
+* **`a`**: Close the panel.
 
 ### Method Call Dialog (`k` on a method)
 * **`Tab` / `Shift-Tab` / `Arrow Up / Down`**: Move between the input arguments.
