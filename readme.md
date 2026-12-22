@@ -120,8 +120,19 @@ No more manually clicking and expanding deeply nested folders! Simply press `/` 
 ### 📈 Real-time Variable Monitoring & Subscriptions
 * Hit `m` on any Variable node to instantly subscribe and start monitoring it in real-time. Live transactions and updates stream directly into your Monitored Items panel.
 
-### ⚡ Remote Server Method Calls
-* Execute server-side methods directly from the curses-based command UI. Allows inputting parameters and seeing returned values.
+### ⚡ Method Calls (New!)
+Select a method in the tree and press **`k`**: a dialog shows one field per input argument, with its data type, description and what to type.
+* Values are checked as you type: `300` for a `Byte` or `abc` for a `Double` is flagged before anything is sent.
+* Enumerations take a name or a number (`Running` or `0`), arrays take `[1, 2, 3]` or `1, 2, 3`, dates take ISO 8601 or `now`, and NodeIds, GUIDs and hex byte strings are supported.
+* The output arguments and the status of the call (`✔ Good · 3 ms`, or the server's `Bad…` code) appear in place, so you can call again with other values; each call is also written to the log.
+* The values you typed are kept per method for the session.
+
+### 🩺 Connection Recovery (New!)
+When opcua-commander cannot connect, it says why and how to fix it instead of showing an empty tree:
+* **No server answers** (wrong port, server down, unknown host): the first attempt now gives up after a few seconds instead of retrying forever; press `r` to try again.
+* **The server does not trust opcua-commander's certificate**: the screen shows the certificate file and its SHA-1 thumbprint to trust on the server.
+* **The user is refused**: press `a` to connect anonymously.
+* In every case where the server answers, its endpoints are listed: pick one and press `Enter` to connect to it without restarting. The equivalent command line (`--mode ecc`, `-s … -P …`) is shown for the next time.
 
 ### 🔐 Secure Connections & Security Profiles
 * Full support for anonymous connections, Username/Password and X509 user certificate authentication.
@@ -207,12 +218,25 @@ On the first ECC connection the server rejects the unknown client certificate: m
 * **`R`**: Refresh.
 * **`Escape`, `q` or `e`**: Close.
 
+### Method Call Dialog (`k` on a method)
+* **`Tab` / `Shift-Tab` / `Arrow Up / Down`**: Move between the input arguments.
+* **`Backspace`, `Ctrl-U`**: Delete a character, clear the field.
+* **`Enter`**: Call the method.
+* **`Escape`**: Close.
+
+### Connection Recovery Screen
+* **`r`**: Try again with the same settings.
+* **`Arrow Up / Down`, `Enter`**: Pick an endpoint of the server and connect to it.
+* **`a`**: Connect anonymously (after the server refused the user).
+* **`q` or `Ctrl-C`**: Quit.
+
 ### Address Space Explorer Tree
 * **`Arrow Up / Down`**: Navigate through tree items.
 * **`Arrow Right / +`**: Expand folder.
 * **`Arrow Left / -`**: Collapse folder.
 * **`f` or `/`**: Activate Search/Filter Bar.
 * **`m`**: Monitor current node.
+* **`k`**: Call the selected method.
 * **`H`**: View history/attributes panel.
 * **`r`**: Refresh current node children.
 * **`q` or `Ctrl-C`**: Quit.

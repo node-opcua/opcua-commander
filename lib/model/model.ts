@@ -9,7 +9,7 @@ const {
   yellow,
   cyanBright,
   greenBright, 
-  magenta, bgCyanBright, cyan, bgGreenBright, bgWhiteBright, yellowBright, green, magentaBright, red
+  magenta, bgCyanBright, cyan, bgGreenBright, bgWhiteBright, yellowBright, green, magentaBright, red, gray
 } = chalk;
 import {
   accessLevelFlagToString,
@@ -34,6 +34,7 @@ import {
   ReferenceDescription,
   resolveNodeId,
   sameNodeId,
+  StatusCode,
   SecurityPolicy,
   TimestampsToReturn,
   UserIdentityInfo,
@@ -50,7 +51,8 @@ import { getStandardDataTypeFactory } from "node-opcua-factory";
 import { w } from "../utils/utils.js";
 import { extractBrowsePath } from "../utils/extract_browse_path.js";
 import { TreeItem } from "../widget/tree_item.js";
-import { buildEndpointReport, EndpointReport } from "./endpoints.js";
+import { buildEndpointReport, discoverEndpoints, EndpointReport } from "./endpoints.js";
+import { ConnectionFailure, ConnectionStage, diagnoseConnectionError } from "./connection_diagnosis.js";
 import type { ClientCertificateInfo } from "../make_certificate.js";
 import { describePolicy, policyShortName, securityModeName } from "../security/security.js";
 
@@ -69,6 +71,54 @@ const data = {
   backoffCount: 0,
   transactionCount: 0,
 };
+
+export interface MethodArgumentInfo {
+  name: string;
+  description: string;
+  dataTypeId: NodeId;
+  /** e.g. "Double", "Duration", "MyEnumType" */
+  dataTypeName: string;
+  /** the built-in type the value is encoded with */
+  dataType: DataType;
+  valueRank: number;
+  /** for an enumeration: value → name */
+  enumValues?: Map<number, string>;
+}
+
+export interface MethodInfo {
+  methodId: NodeId;
+  methodName: string;
+  /** the object the method is called on */
+  objectId?: NodeId;
+  objectName: string;
+  executable: boolean;
+  userExecutable: boolean;
+  inputArguments: MethodArgumentInfo[];
+  outputArguments: MethodArgumentInfo[];
+}
+
+export interface MethodCallOutcome {
+  statusCode: StatusCode;
+  inputArgumentResults: StatusCode[];
+  outputArguments: Variant[];
+  durationMs: number;
+}
+
+export type ConnectResult = { ok: true } | { ok: false; failure: ConnectionFailure };
+
+export interface ReconnectOptions {
+  securityMode?: MessageSecurityMode;
+  securityPolicy?: SecurityPolicy;
+  userIdentity?: UserIdentityInfo;
+}
+
+/** a short description of a user identity, for messages: "Anonymous", "UserName user1", "X509 certificate" */
+export function describeUserIdentity(userIdentity: UserIdentityInfo | undefined): string {
+  if (!userIdentity || userIdentity.type === UserTokenType.Anonymous) return "Anonymous";
+  if (userIdentity.type === UserTokenType.UserName) return `UserName ${(userIdentity as { userName?: string }).userName ?? ""}`.trim();
+  if (userIdentity.type === UserTokenType.Certificate) return "X509 certificate";
+  return "user token";
+}
 
 export interface NodeChild {
   arrow: string;
@@ -193,6 +243,15 @@ export class Model extends EventEmitter {
   public clientCertificates: ClientCertificateInfo[] = [];
   private securityMode: MessageSecurityMode = MessageSecurityMode.None;
   private securityPolicy: SecurityPolicy = SecurityPolicy.None;
+  /** what initialize was given, to connect again after a failure */
+  private clientParameters?: {
+    certificateFile: string;
+    clientCertificateManager: OPCUACertificateManager;
+    applicationName: string;
+    applicationUri: string;
+  };
+  /** why the last connection attempt failed, if it did */
+  public lastFailure?: ConnectionFailure;
   public subtypeMode = false;
   public constructor() {
     super();
@@ -218,9 +277,15 @@ export class Model extends EventEmitter {
     this.endpointUrl = endpoint;
     this.securityMode = securityMode;
     this.securityPolicy = securityPolicy;
+    this.clientParameters = { certificateFile, clientCertificateManager, applicationName, applicationUri };
 
     this.client = OPCUAClient.create({
       endpointMustExist: false,
+
+      // the first connection gives up after a few seconds, so that a wrong URL or a
+      // server that is down shows the recovery screen instead of retrying forever.
+      // (node-opcua always retries without limit to re-establish a connection that was lost)
+      connectionStrategy: { maxRetry: 2, initialDelay: 1000, maxDelay: 4000 },
 
       securityMode,
       securityPolicy,
@@ -301,8 +366,9 @@ export class Model extends EventEmitter {
     }
   }
 
-  public async doConnect(endpointUrl: string, userIdentity: UserIdentityInfo) {
+  public async doConnect(endpointUrl: string, userIdentity: UserIdentityInfo): Promise<ConnectResult> {
     this.userIdentity = userIdentity;
+    this.lastFailure = undefined;
     console.log(
       "connecting to ....",
       endpointUrl,
@@ -311,31 +377,37 @@ export class Model extends EventEmitter {
       policyShortName(this.securityPolicy),
       this.isEcc() ? "(Elliptic Curve Cryptography)" : ""
     );
+    const fail = (stage: ConnectionStage, err: unknown): ConnectResult => {
+      const failure = diagnoseConnectionError(err, {
+        stage,
+        endpointUrl,
+        security:
+          this.securityMode === MessageSecurityMode.None
+            ? "None"
+            : `${securityModeName(this.securityMode)} · ${policyShortName(this.securityPolicy)}`,
+        secure: this.securityMode !== MessageSecurityMode.None,
+        certificateFamily: this.isEcc() ? "ECC" : "RSA",
+        identity: describeUserIdentity(userIdentity),
+      });
+      this.lastFailure = failure;
+      console.log(red(` Cannot ${stage === "channel" ? "connect" : "create a session"}: ${failure.title}`));
+      console.log(gray("  " + failure.rawMessage));
+      this.emit("connectionError", err, failure);
+      return { ok: false, failure };
+    };
+
     try {
       await this.client!.connect(endpointUrl);
-    } catch (err: any) {
-      console.log(" Cannot connect", err.toString());
-      if (this.client!.securityMode !== MessageSecurityMode.None) {
-        console.log(
-          "Because you are using a secure connection, you need to make sure that the certificate\n" +
-          "of opcua-commander is trusted by the server you're trying to connect to.\n" +
-          "Please see the documentation for instructions on how to import a certificate into the CA store of the server.\n" +
-          `The opcua-commander ${this.isEcc() ? "ECC (NIST P-256)" : "RSA"} certificate for ${policyShortName(this.securityPolicy)} is \n${cyan(this.getActiveClientCertificateFile())}`
-        );
-      }
-      this.emit("connectionError", err);
-      return;
+    } catch (err) {
+      return fail("channel", err);
     }
 
     try {
       this.session = await this.client!.createSession(this.userIdentity);
-    } catch (err: any) {
-      console.log(" Cannot create session ", err.toString());
-      console.log(red("  exiting"));
-      setTimeout(function () {
-        return process.exit(-1);
-      }, 25000);
-      return;
+    } catch (err) {
+      const result = fail("session", err);
+      await this.client!.disconnect().catch(() => undefined);
+      return result;
     }
     this.session.on("session_closed", () => {
       console.log(" Warning => Session closed");
@@ -349,6 +421,31 @@ export class Model extends EventEmitter {
     });
     console.log("connected to ....", endpointUrl);
     await this.create_subscription();
+    this.emit("connected");
+    return { ok: true };
+  }
+
+  /**
+   * Connect again, to the same URL, after a failure: with the same settings (retry),
+   * another endpoint (securityMode / securityPolicy) or another user identity.
+   */
+  public async reconnect(options: ReconnectOptions = {}): Promise<ConnectResult> {
+    if (!this.clientParameters) {
+      throw new Error("reconnect called before initialize");
+    }
+    await this.disconnect().catch(() => undefined);
+    this.clearCache();
+    const { certificateFile, clientCertificateManager, applicationName, applicationUri } = this.clientParameters;
+    await this.initialize(
+      this.endpointUrl,
+      options.securityMode ?? this.securityMode,
+      options.securityPolicy ?? this.securityPolicy,
+      certificateFile,
+      clientCertificateManager,
+      applicationName,
+      applicationUri
+    );
+    return this.doConnect(this.endpointUrl, options.userIdentity ?? this.userIdentity ?? { type: UserTokenType.Anonymous });
   }
 
   /** true when the SecureChannel uses one of the ECC security policies */
@@ -370,8 +467,18 @@ export class Model extends EventEmitter {
       securityPolicy: this.securityPolicy as string,
       isEcc: this.isEcc(),
       connected: !!this.session,
+      identity: describeUserIdentity(this.userIdentity),
+      activeCertificateFile: this.getActiveClientCertificateFile(),
       clientCertificates: this.clientCertificates,
     };
+  }
+
+  /** the endpoints of the server, without a session: works when connecting failed */
+  public async discoverServerEndpoints(timeout = 5000): Promise<EndpointReport> {
+    if (!this.clientParameters) {
+      throw new Error("discoverServerEndpoints called before initialize");
+    }
+    return discoverEndpoints(this.endpointUrl, { ...this.clientParameters, timeout });
   }
 
   /** the endpoints of the server we are connected to (GetEndpoints on the current channel) */
@@ -387,9 +494,10 @@ export class Model extends EventEmitter {
     if (this.session) {
       const session = this.session;
       this.session = undefined;
-      await session.close();
+      this.subscription = undefined;
+      await session.close().catch(() => undefined);
     }
-    await this.client!.disconnect();
+    await this.client?.disconnect();
   }
 
   public request_write_item(treeItem: any) {
@@ -649,6 +757,19 @@ export class Model extends EventEmitter {
     }
 
     // 3. Server path: browse the DataType node for EnumStrings or EnumValues
+    const enumMap = await this.getEnumerationMap(dataTypeNodeId);
+    return enumMap ? enumMap.get(value) ?? null : null;
+  }
+
+  /**
+   * The values and names of an enumeration DataType, read from its EnumStrings or
+   * EnumValues property; null for a DataType that is not an enumeration.
+   */
+  public async getEnumerationMap(dataTypeNodeId: NodeId): Promise<Map<number, string> | null> {
+    const key = dataTypeNodeId.toString();
+    if (this.enumDefinitionCache.has(key)) {
+      return this.enumDefinitionCache.get(key) ?? null;
+    }
     if (!this.session) return null;
 
     try {
@@ -705,9 +826,7 @@ export class Model extends EventEmitter {
       }
 
       this.enumDefinitionCache.set(key, enumMap);
-      if (enumMap) {
-        return enumMap.get(value) ?? null;
-      }
+      return enumMap;
 
     } catch (err) {
       // ignore
@@ -716,6 +835,93 @@ export class Model extends EventEmitter {
     return null;
   }
 
+
+  /** Everything the method call dialog needs about a method: its object, arguments and permissions. */
+  public async getMethodInfo(methodId: NodeId, parentNodeId?: NodeId): Promise<MethodInfo> {
+    if (!this.session) {
+      throw new Error("not connected");
+    }
+    const session = this.session;
+
+    // the object to call the method on: an object that has the method as a component.
+    // The tree parent is used when it is one of them (a method can be shared by several objects).
+    let objectId: NodeId | undefined;
+    const owners = await session.browse({
+      nodeId: methodId,
+      referenceTypeId: "HasComponent",
+      includeSubtypes: true,
+      browseDirection: BrowseDirection.Inverse,
+      resultMask: 0x3f,
+    });
+    const ownerIds = (owners.references || []).map((r) => r.nodeId as NodeId);
+    if (parentNodeId && ownerIds.some((id) => sameNodeId(id, parentNodeId))) {
+      objectId = parentNodeId;
+    } else {
+      objectId = ownerIds[0] ?? parentNodeId;
+    }
+
+    const [methodName, objectName] = await Promise.all([
+      this.getBrowseNameMaybe(methodId),
+      objectId ? this.getBrowseNameMaybe(objectId) : Promise.resolve(""),
+    ]);
+    const flags = await session.read([
+      { nodeId: methodId, attributeId: AttributeIds.Executable },
+      { nodeId: methodId, attributeId: AttributeIds.UserExecutable },
+    ]);
+
+    const definition = await session.getArgumentDefinition(methodId);
+    const describe = async (args: typeof definition.inputArguments): Promise<MethodArgumentInfo[]> =>
+      Promise.all(
+        (args || []).map(async (arg) => {
+          const dataTypeId = arg.dataType;
+          let dataType: DataType = DataType.Null;
+          try {
+            dataType = await findBasicDataType(session as any, dataTypeId);
+          } catch {
+            // unknown DataType: the dialog says it cannot build such a value
+          }
+          const enumValues = dataType === DataType.Int32 ? await this.getEnumerationMap(dataTypeId) : null;
+          return {
+            name: arg.name || "",
+            description: arg.description?.text || "",
+            dataTypeId,
+            dataTypeName: await this.getBrowseNameMaybe(dataTypeId),
+            dataType,
+            valueRank: arg.valueRank,
+            enumValues: enumValues && enumValues.size ? enumValues : undefined,
+          };
+        })
+      );
+
+    return {
+      methodId,
+      methodName,
+      objectId,
+      objectName,
+      executable: flags[0].value?.value !== false,
+      userExecutable: flags[1].value?.value !== false,
+      inputArguments: await describe(definition.inputArguments),
+      outputArguments: await describe(definition.outputArguments),
+    };
+  }
+
+  /** Call a method with input arguments that the dialog has already parsed. */
+  public async callMethod(info: MethodInfo, inputArguments: Variant[]): Promise<MethodCallOutcome> {
+    if (!this.session) {
+      throw new Error("not connected");
+    }
+    if (!info.objectId) {
+      throw new Error(`cannot find the object that ${info.methodName} belongs to`);
+    }
+    const started = Date.now();
+    const result = await this.session.call({ objectId: info.objectId, methodId: info.methodId, inputArguments });
+    return {
+      statusCode: result.statusCode,
+      inputArgumentResults: result.inputArgumentResults || [],
+      outputArguments: result.outputArguments || [],
+      durationMs: Date.now() - started,
+    };
+  }
 
   public async browseReferences(nodeId: NodeId): Promise<ReferenceDescription[]> {
     if (!this.session) return [];

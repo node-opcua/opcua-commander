@@ -171,9 +171,12 @@ async function main() {
       applicationName,
       applicationUri
     );
-    await model.doConnect(options.endpoint, userIdentity);
+    const result = await model.doConnect(options.endpoint, userIdentity);
     const view = new View(model);
     setLogWindow(view.logWindow);
+    if (!result.ok) {
+      view.showConnectionRecovery(result.failure);
+    }
     await view.run();
     await model.disconnect();
     console.log("Done");
