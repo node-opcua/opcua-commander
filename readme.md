@@ -147,6 +147,13 @@ No more manually clicking and expanding deeply nested folders! Simply press `/` 
 * Press `Enter` on a monitored item to open the **value inspector**: the full value, following live updates. A ByteString shows as a hex + ASCII dump (`h`), as UTF-8 text (`t`) or as Base64 (`b`). Arrays show one element per line, and structures in full. `p` pauses the live updates.
 * Press `u` in the Monitored Items panel to stop monitoring the selected row, or `u` in the tree to stop monitoring the selected node.
 * Monitored items survive a reconnection: switching endpoint, or reconnecting from the recovery screen, creates them again on the new session.
+* Hundreds of monitored items stay smooth: the list is redrawn at most four times per second, rewriting only the rows that changed, and keeps the selected row (highlighted in blue while the list has the keyboard) on the same item while values update. The Info log keeps its last 1,000 lines and is written in batches.
+
+### 🟢 Connection status
+A dot on the top right of the Info panel, next to the security badge, shows the health of the connection:
+* 🟢 `● connected`
+* 🟠 `● connecting…`, `● no answer 12s` (keep-alives are missing), `● reconnecting #3 45s` (the connection was lost; node-opcua is retrying, attempt 3, for 45 s)
+* 🔴 `● disconnected`
 
 ### ⚡ Method Calls (New!)
 Select a method in the tree and press **`k`**: a dialog shows one field per input argument, with its data type, description and what to type.

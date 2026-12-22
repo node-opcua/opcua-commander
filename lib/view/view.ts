@@ -15,6 +15,15 @@ import { ConnectionRecovery } from "./connection_recovery.js";
 import { ValueInspector } from "./value_inspector.js";
 import { ChoicePrompt } from "./choice_prompt.js";
 import { offerMonitorChildren } from "./monitor_children.js";
+import { fitColumns, updateListTableRows } from "../widget/listtable_update.js";
+import { connectionStatusTags, statusIsTicking } from "./connection_status.js";
+
+/** the selected row of the Monitored Items list, with and without the keyboard */
+const SELECTED_FOCUSED = { bg: "blue", fg: "white", bold: true };
+const SELECTED_UNFOCUSED = { bg: "#3a3a3a", fg: "white", bold: false };
+
+/** the Monitored Items list is redrawn at most this often (ms), however many values change */
+const MONITORED_REFRESH_MS = 250;
 import type { ConnectionFailure } from "../model/connection_diagnosis.js";
 import { securityBadgeTags } from "../security/security.js";
 import "../blessed-terminfo-fix.js";
@@ -91,6 +100,8 @@ export class View {
   private methodDialog!: MethodCallDialog;
   private valueInspector!: ValueInspector;
   private choicePrompt!: ChoicePrompt;
+  private _monitoredRefreshTimer?: NodeJS.Timeout;
+  private _statusTicker?: NodeJS.Timeout;
   private connectionRecovery!: ConnectionRecovery;
   public securityBadge!: blessed.Widgets.TextElement;
 
@@ -668,10 +679,21 @@ export class View {
       border: "line",
       scrollbar: scrollbar,
       noCellBorders: true,
-      style: { ...style },
+      // a listtable takes the selected row's style from style.cell.selected (style.selected is ignored)
+      style: {
+        ...style,
+        header: { fg: "cyan", bold: true },
+        cell: { selected: { ...SELECTED_UNFOCUSED } },
+      },
       align: "left",
     });
     this.area1.append(this.monitoredItemsList);
+    // the selected row stands out while the list has the keyboard, and stays visible (dimmer) when it has not
+    const selectedStyle = (this.monitoredItemsList as any).style.selected;
+    this.monitoredItemsList.on("focus", () => Object.assign(selectedStyle, SELECTED_FOCUSED));
+    this.monitoredItemsList.on("blur", () => Object.assign(selectedStyle, SELECTED_UNFOCUSED));
+    // blessed lays the table out again on resize: fit the columns to the new width
+    this.monitoredItemsList.on("resize", () => this._scheduleMonitoredRefresh(0));
 
     this.monitoredItemsHelp = blessed.text({
       parent: this.area1,
@@ -715,28 +737,47 @@ export class View {
       }
     });
 
-    this.model.on("monitoredItemListUpdated", (monitoredItemsListData: any) => {
-      this._setMonitoredRows(monitoredItemsListData);
-    });
+    // items added or removed: soon; values changed: a few times per second at most
+    this.model.on("monitoredItemListUpdated", () => this._scheduleMonitoredRefresh(0));
 
     this.model.on("monitoredItemChanged", this._onMonitoredItemChanged.bind(this));
 
     this.model.on("nodeChanged", this._onNodeChanged.bind(this));
   }
-  /** the first row of a blessed listtable is its header: keep the monitored items below it */
-  private _setMonitoredRows(monitoredItemsListData: string[][]) {
-    const selected = (this.monitoredItemsList as any).selected;
-    // the cells are shown with tags: braces in a name or a value must stay text
-    const rows = monitoredItemsListData.map((row) => row.map((cell) => blessed.escape(String(cell))));
-    this.monitoredItemsList.setRows([["Name", "NodeId", "Value", "Range"], ...rows]);
-    if (selected && monitoredItemsListData.length) {
-      this.monitoredItemsList.select(Math.min(selected, monitoredItemsListData.length));
+  /**
+   * Redraw the Monitored Items list at most every MONITORED_REFRESH_MS: with
+   * hundreds of items the values change hundreds of times per second, and a
+   * redraw per change made the list slow and the arrow keys unusable.
+   */
+  private _scheduleMonitoredRefresh(delay = MONITORED_REFRESH_MS) {
+    if (this._monitoredRefreshTimer) {
+      if (delay > 0) return;
+      clearTimeout(this._monitoredRefreshTimer);
     }
-    this.monitoredItemsList.render();
+    this._monitoredRefreshTimer = setTimeout(() => {
+      this._monitoredRefreshTimer = undefined;
+      this._refreshMonitoredList();
+    }, delay);
   }
 
-  private _onMonitoredItemChanged(monitoredItemsListData: any /*node: any, dataValue: DataValue*/) {
-    this._setMonitoredRows(monitoredItemsListData);
+  /** rewrite the rows that changed, keeping the selected item (by NodeId) and the scroll position */
+  private _refreshMonitoredList() {
+    const list = this.monitoredItemsList as any;
+    if (!list || list.detached) return;
+    const selectedNodeId = this.model.monitoredNodeIdAt((list.selected ?? 1) - 1);
+    const data = this.model.monitoredRows();
+    const rows = fitColumns(
+      [["Name", "NodeId", "Value", "Range"], ...data.map((row) => row.map((cell) => String(cell)))],
+      (list.width as number) || 80,
+      [12, 12, 16]
+    ).map((row) => row.map((cell) => blessed.escape(cell))); // braces in a name or a value must stay text
+    const index = selectedNodeId ? data.findIndex((row) => row[1] === selectedNodeId) : -1;
+    updateListTableRows(list, rows, index >= 0 ? index : undefined);
+    this.screen.render();
+  }
+
+  private _onMonitoredItemChanged() {
+    this._scheduleMonitoredRefresh();
   }
 
   private install_logWindow() {
@@ -805,8 +846,7 @@ export class View {
   }
 
   private _onReconnected(): void {
-    const info = this.model.getConnectionInfo();
-    this.securityBadge.setContent(` ${securityBadgeTags(info.securityMode, info.securityPolicy)} {gray-fg}[e] endpoints{/gray-fg} `);
+    this._renderStatusBadge();
     this.populateTree();
     this.tree.focus();
     this.screen.render();
@@ -824,6 +864,27 @@ export class View {
       content: ` ${securityBadgeTags(info.securityMode, info.securityPolicy)} {gray-fg}[e] endpoints{/gray-fg} `,
     });
     this.area2.append(this.securityBadge);
+    this._renderStatusBadge();
+    this.model.on("connectionStateChanged", () => this._renderStatusBadge());
+  }
+
+  /** the connection status dot, then the security badge, on the Info border */
+  private _renderStatusBadge(): void {
+    if (!this.securityBadge) return;
+    const info = this.model.getConnectionInfo();
+    const state = this.model.connectionState;
+    this.securityBadge.setContent(
+      ` ${connectionStatusTags(state)}  ${securityBadgeTags(info.securityMode, info.securityPolicy)} {gray-fg}[e] endpoints{/gray-fg} `
+    );
+    // while reconnecting, the elapsed time counts up: redraw every second
+    if (statusIsTicking(state) && !this._statusTicker) {
+      this._statusTicker = setInterval(() => this._renderStatusBadge(), 1000);
+      this._statusTicker.unref?.();
+    } else if (!statusIsTicking(state) && this._statusTicker) {
+      clearInterval(this._statusTicker);
+      this._statusTicker = undefined;
+    }
+    this.screen.render();
   }
 
   public install_mainMenu(): blessed.Widgets.ListbarElement {

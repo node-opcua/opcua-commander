@@ -109,6 +109,16 @@ export interface MethodCallOutcome {
   durationMs: number;
 }
 
+/** the health of the connection, for the status dot */
+export type ConnectionStateKind = "connecting" | "connected" | "no-keepalive" | "reconnecting" | "disconnected";
+export interface ConnectionState {
+  kind: ConnectionStateKind;
+  /** reconnection attempts since the connection was lost */
+  attempts: number;
+  /** when this state started */
+  since: Date;
+}
+
 export type ConnectResult = { ok: true; restoredMonitoredItems?: number } | { ok: false; failure: ConnectionFailure };
 
 export interface ReconnectOptions {
@@ -194,6 +204,7 @@ export interface Model {
   on(eventName: "monitoredItemListUpdated", eventHandler: (monitoredItemsListData: any) => void): this;
   on(eventName: "monitoredItemChanged", eventHandler: (monitoredItemsListData: any, node: any, dataValue: DataValue) => void): this;
   on(eventName: "nodeChanged", eventHandler: (nodeId: NodeId) => void): this;
+  on(eventName: "connectionStateChanged", eventHandler: (state: ConnectionState) => void): this;
 }
 
 const hasComponentNodeId = resolveNodeId("HasComponent").toString();
@@ -251,6 +262,8 @@ export class Model extends EventEmitter {
   private monitoredItemsListData: any[] = [];
   /** the monitored nodes, by NodeId string: they survive a reconnection (switching endpoint) */
   private monitoredNodes = new Map<string, any>();
+  /** the health of the connection: connected, reconnecting (with attempts), … */
+  public connectionState: ConnectionState = { kind: "disconnected", attempts: 0, since: new Date() };
   /** monitored nodes to create again once a reconnection succeeds */
   private nodesToRestore: any[] = [];
   private clientAlarms: ClientAlarmList = new ClientAlarmList();
@@ -339,19 +352,40 @@ export class Model extends EventEmitter {
       data.receivedChunks++;
     });
 
-    (this.client as any).on("backoff", function (number: any, delay: any) {
+    // events of a client replaced by reconnect() must not change the status of the new one
+    const client = this.client;
+    const current = () => client === this.client;
+
+    (this.client as any).on("backoff", (number: any, delay: any) => {
       data.backoffCount += 1;
       console.log(yellow(`backoff  attempt #${number} retrying in ${delay / 1000.0} seconds`));
+      if (current() && this.connectionState.kind === "reconnecting") {
+        this.setConnectionState("reconnecting", this.connectionState.attempts + 1);
+      }
+    });
+
+    (this.client as any).on("connection_lost", () => {
+      if (current()) this.setConnectionState("reconnecting", 0);
     });
 
     (this.client as any).on("start_reconnection", () => {
       console.log(red(" !!!!!!!!!!!!!!!!!!!!!!!!  Starting reconnection !!!!!!!!!!!!!!!!!!! " + this.endpointUrl));
       this.clearCache();
+      if (current() && this.connectionState.kind !== "reconnecting") this.setConnectionState("reconnecting", 0);
+    });
+
+    (this.client as any).on("reconnection_attempt_has_failed", () => {
+      if (current()) this.setConnectionState("reconnecting", this.connectionState.attempts + 1);
     });
 
     (this.client as any).on("connection_reestablished", () => {
       console.log(red(" !!!!!!!!!!!!!!!!!!!!!!!!  CONNECTION RE-ESTABLISHED !!!!!!!!!!!!!!!!!!! " + this.endpointUrl));
       data.reconnectionCount++;
+      if (current()) this.setConnectionState(this.session ? "connected" : "connecting");
+    });
+
+    (this.client as any).on("after_reconnection", () => {
+      if (current() && this.session) this.setConnectionState("connected");
     });
 
     // monitoring des lifetimes
@@ -391,6 +425,7 @@ export class Model extends EventEmitter {
   public async doConnect(endpointUrl: string, userIdentity: UserIdentityInfo): Promise<ConnectResult> {
     this.userIdentity = userIdentity;
     this.lastFailure = undefined;
+    this.setConnectionState("connecting");
     console.log(
       "connecting to ....",
       endpointUrl,
@@ -412,6 +447,7 @@ export class Model extends EventEmitter {
         identity: describeUserIdentity(userIdentity),
       });
       this.lastFailure = failure;
+      this.setConnectionState("disconnected");
       console.log(red(` Cannot ${stage === "channel" ? "connect" : "create a session"}: ${failure.title}`));
       console.log(gray("  " + failure.rawMessage));
       this.emit("connectionError", err, failure);
@@ -431,16 +467,21 @@ export class Model extends EventEmitter {
       await this.client!.disconnect().catch(() => undefined);
       return result;
     }
-    this.session.on("session_closed", () => {
+    const session = this.session;
+    session.on("session_closed", () => {
       console.log(" Warning => Session closed");
       this.clearCache();
+      if (session === this.session && this.connectionState.kind !== "reconnecting") this.setConnectionState("disconnected");
     });
-    this.session.on("keepalive", () => {
-      console.log("session keepalive");
+    session.on("keepalive", () => {
+      if (this.verbose) console.log("session keepalive");
+      if (session === this.session && this.connectionState.kind === "no-keepalive") this.setConnectionState("connected");
     });
-    this.session.on("keepalive_failure", () => {
+    session.on("keepalive_failure", () => {
       console.log("session keepalive failure");
+      if (session === this.session && this.connectionState.kind === "connected") this.setConnectionState("no-keepalive");
     });
+    this.setConnectionState("connected");
     console.log("connected to ....", endpointUrl);
     await this.create_subscription();
     this.emit("connected");
@@ -550,6 +591,13 @@ export class Model extends EventEmitter {
     return this.monitoredNodes.size - before;
   }
 
+  private setConnectionState(kind: ConnectionStateKind, attempts = 0): void {
+    const previous = this.connectionState;
+    if (previous.kind === kind && previous.attempts === attempts) return;
+    this.connectionState = { kind, attempts, since: previous.kind === kind ? previous.since : new Date() };
+    this.emit("connectionStateChanged", this.connectionState);
+  }
+
   /** true when the node is in the Monitored Items list */
   public isMonitored(nodeId: NodeId | string): boolean {
     return this.monitoredNodes.has(nodeId.toString());
@@ -564,6 +612,11 @@ export class Model extends EventEmitter {
   public monitoredNodeAt(index: number): any | undefined {
     const key = this.monitoredNodeIdAt(index);
     return key ? this.monitoredNodes.get(key) : undefined;
+  }
+
+  /** the rows of the Monitored Items list: name, NodeId, value, range */
+  public monitoredRows(): string[][] {
+    return this.monitoredItemsListData;
   }
 
   /** the NodeId of the n-th row of the Monitored Items list */
@@ -614,6 +667,7 @@ export class Model extends EventEmitter {
   }
 
   public async disconnect(): Promise<void> {
+    this.setConnectionState("disconnected");
     if (this.session) {
       const session = this.session;
       this.session = undefined;
@@ -800,7 +854,7 @@ export class Model extends EventEmitter {
         monitoredItem.on("changed", async (dataValue: DataValue) => {
           node.lastDataValue = dataValue;
           // binary and long values are summarised: raw bytes would garble the terminal
-          console.log(" value ", node.browseName, node.nodeId.toString(), " changed to ", green(formatValueCell(dataValue.value, 100)));
+          console.log(" value ", node.displayName ?? node.browseName, node.nodeId.toString(), " changed to ", green(formatValueCell(dataValue.value, 100)));
 
           let enumStr: string | null = null;
           if (node.dataTypeNodeId && dataValue.value && typeof dataValue.value.value === "number") {

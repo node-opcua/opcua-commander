@@ -20,10 +20,15 @@ export function printable(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f-\u009f\ufffd]/g, "·");
 }
 
+/** node-opcua's toString() colours its output: drop the colours, keep the text */
+export function stripAnsi(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+}
+
 /** multi-line text as safe lines (ANSI colour codes removed) */
 export function textLines(text: string): string[] {
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/\x1b\[[0-9;]*m/g, "").split(/\r\n|\r|\n/).map(printable);
+  return stripAnsi(text).split(/\r\n|\r|\n/).map(printable);
 }
 
 /** 1234 → "1.2 kB" */
@@ -156,9 +161,19 @@ export function formatScalar(dataType: DataType, value: any, width = 40): string
       return value.name ?? String(value);
     case DataType.ExtensionObject:
       return truncate(value.schema?.name ?? value.constructor?.name ?? "ExtensionObject", width);
+    case DataType.Variant:
+      // a value of BaseDataType: show the value it holds
+      return value instanceof Variant ? formatValueCell(value, width) : truncate(printable(String(value)), width);
+    case DataType.DataValue:
+      return truncate(`${formatValueCell(value.value, width)} (${value.statusCode?.name ?? "?"})`, width);
+    case DataType.DiagnosticInfo:
+      return truncate(
+        "DiagnosticInfo" + (value.additionalInfo ? ": " + printable(String(value.additionalInfo)) : value.symbolicId >= 0 ? ` symbolicId ${value.symbolicId}` : ""),
+        width
+      );
     default:
       if (INTEGER_TYPES.has(dataType) && typeof value === "number") return String(value);
-      return truncate(printable(value.toString?.() ?? String(value)), width);
+      return truncate(printable(stripAnsi(value.toString?.() ?? String(value))), width);
   }
 }
 
