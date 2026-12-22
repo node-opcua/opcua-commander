@@ -125,7 +125,10 @@ export class View {
     this.install_filterFormWindow();
     this.logWindow = this.install_logWindow();
     this.menuBar = this.install_mainMenu();
-    this.endpointViewer = new EndpointViewer(this.screen, this.model);
+    this.endpointViewer = new EndpointViewer(this.screen, this.model, {
+      onSwitched: () => this._onReconnected(),
+      onSwitchFailed: (failure) => this.showConnectionRecovery(failure),
+    });
     this.methodDialog = new MethodCallDialog(this.screen, this.model);
     this.connectionRecovery = new ConnectionRecovery(this.screen, this.model, {
       onConnected: () => this._onReconnected(),
@@ -409,7 +412,7 @@ export class View {
    {bold}[{/bold}         : History Back
    {bold}]{/bold}         : History Forward
    {bold}h{/bold}         : Toggle Subtype Mode
-   {bold}e{/bold}         : Endpoint Viewer (RSA / ECC security)
+   {bold}e{/bold}         : Endpoint Viewer (RSA / ECC / PQC security)
    {bold}q / x{/bold}     : Exit Application
 
  {bold}{yellow-fg}Tree Explorer{/yellow-fg}{/bold}
@@ -428,6 +431,11 @@ export class View {
 
  {bold}{yellow-fg}Monitored Items{/yellow-fg}{/bold}
    {bold}u{/bold}         : Unmonitor Selected Item
+
+ {bold}{yellow-fg}Endpoint Viewer{/yellow-fg}{/bold}
+   {bold}Enter{/bold}     : Switch to the Selected Endpoint (y to confirm)
+   {bold}l{/bold}         : Log the Command Line of the Endpoint
+   {bold}c{/bold}         : Show Client Certificates
 
  {bold}{yellow-fg}Info Log Window{/yellow-fg}{/bold}
    {bold}c{/bold}         : Clear Log
@@ -683,28 +691,34 @@ export class View {
     });
 
     this.monitoredItemsList.key(["u"], () => {
-      this._onUnmonitoredSelectedItem();
+      // unmonitor the row selected in the list (row 0 is the header)
+      const index = ((this.monitoredItemsList as any).selected ?? 1) - 1;
+      const nodeId = this.model.monitoredNodeIdAt(index);
+      if (nodeId) {
+        this.model.unmonitorNodeId(nodeId);
+      }
     });
 
     this.model.on("monitoredItemListUpdated", (monitoredItemsListData: any) => {
-      if (monitoredItemsListData.length > 0) {
-        this.monitoredItemsList.setRows(monitoredItemsListData);
-      } else {
-        // when using setRows with empty array, the view does not update.
-        // setting an empty row.
-        const empty = [[" "]];
-        this.monitoredItemsList.setRows(empty);
-      }
-      this.monitoredItemsList.render();
+      this._setMonitoredRows(monitoredItemsListData);
     });
 
     this.model.on("monitoredItemChanged", this._onMonitoredItemChanged.bind(this));
 
     this.model.on("nodeChanged", this._onNodeChanged.bind(this));
   }
-  private _onMonitoredItemChanged(monitoredItemsListData: any /*node: any, dataValue: DataValue*/) {
-    this.monitoredItemsList.setRows(monitoredItemsListData);
+  /** the first row of a blessed listtable is its header: keep the monitored items below it */
+  private _setMonitoredRows(monitoredItemsListData: string[][]) {
+    const selected = (this.monitoredItemsList as any).selected;
+    this.monitoredItemsList.setRows([["Name", "NodeId", "Value"], ...monitoredItemsListData]);
+    if (selected && monitoredItemsListData.length) {
+      this.monitoredItemsList.select(Math.min(selected, monitoredItemsListData.length));
+    }
     this.monitoredItemsList.render();
+  }
+
+  private _onMonitoredItemChanged(monitoredItemsListData: any /*node: any, dataValue: DataValue*/) {
+    this._setMonitoredRows(monitoredItemsListData);
   }
 
   private install_logWindow() {
@@ -1280,7 +1294,7 @@ export class View {
 
   private async _onMonitoredSelectedItem() {
     const treeItem = this.tree.getSelectedItem();
-    if (treeItem.node.monitoredItem) {
+    if (this.model.isMonitored(treeItem.node.nodeId)) {
       console.log(" Already monitoring ", treeItem.node.nodeId.toString());
       return;
     }
@@ -1308,11 +1322,9 @@ export class View {
 
   private _onUnmonitoredSelectedItem() {
     const treeItem = this.tree.getSelectedItem();
-    if (!treeItem.node.monitoredItem) {
+    if (!this.model.unmonitorNodeId(treeItem.node.nodeId.toString())) {
       console.log(treeItem.node.nodeId.toString(), " was not being monitored");
-      return;
     }
-    this.model.unmonitor_item(treeItem);
   }
 
   private async _onDumpStatistics() {

@@ -244,14 +244,16 @@ export class ConnectionRecovery {
       lines.push(
         ep.policy.supported
           ? `{gray-fg}Enter connects to #${ep.index} · same as{/gray-fg} {cyan-fg}${p.text(command ?? "")}{/cyan-fg}`
-          : `{red-fg}opcua-commander does not support ${p.text(ep.policy.name)}{/red-fg}`
+          : ep.policy.family === "pqc"
+            ? `{red-fg}${p.text(ep.policy.name)} is post-quantum: node-opcua has no post-quantum SecureChannel yet{/red-fg}`
+            : `{red-fg}opcua-commander does not support ${p.text(ep.policy.name)}{/red-fg}`
       );
     } else {
       lines.push("");
     }
     lines.push("");
     const keys = ["{yellow-fg}r{/yellow-fg} retry"];
-    if (ep) keys.push("{yellow-fg}Enter{/yellow-fg} connect to the selected endpoint");
+    if (ep && ep.policy.supported) keys.push("{yellow-fg}Enter{/yellow-fg} connect to the selected endpoint");
     if (this.failure?.kind === "identity-rejected") keys.push("{yellow-fg}a{/yellow-fg} connect anonymously");
     keys.push("{yellow-fg}q{/yellow-fg} quit");
     lines.push(keys.join("   "));

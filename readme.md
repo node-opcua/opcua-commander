@@ -75,7 +75,8 @@ Press **`e`** in the application to open the Endpoint Viewer, or run `opcua-comm
 * Every endpoint of the server, with **RSA / ECC / PQC / NONE** badges, security mode and a relative **security level** bar, the current connection marked `▶`.
 * A summary of what the server offers: `✔ RSA  ✔ ECC (ECC_nistP256, ECC_nistP256_AesGcm, …)`, unsecured endpoints flagged, and the best endpoint.
 * For each endpoint: the curve, signature, key exchange and cipher of its policy, its user identity tokens (and the policy that protects them), and the **server certificate**: subject, key (`RSA 2048 bits`, `EC prime256v1 / NIST P-256`), validity with expiry warnings, issuer, application URI, DNS names, chain length and SHA-1 thumbprint.
-* The exact `opcua-commander` command line that connects to each endpoint (press `Enter` to copy it into the log).
+* The exact `opcua-commander` command line that connects to each endpoint (press `l` to copy it into the log).
+* **Switch endpoint in place**: select an endpoint and press `Enter`, then `y`. The session is closed, a new one is opened on that endpoint, and your monitored items are created again on it. Endpoints this client cannot use (post-quantum, unsupported policies) say why instead. If the server refuses the new endpoint, the connection recovery screen explains why and lets you pick another one.
 * Press `c` to show this client's own RSA and ECC certificates.
 
 #### ⚛️ Post-quantum endpoints (PQC)
@@ -140,6 +141,8 @@ No more manually clicking and expanding deeply nested folders! Simply press `/` 
 
 ### 📈 Real-time Variable Monitoring & Subscriptions
 * Hit `m` on any Variable node to instantly subscribe and start monitoring it in real-time. Live transactions and updates stream directly into your Monitored Items panel.
+* Press `u` in the Monitored Items panel to stop monitoring the selected row, or `u` in the tree to stop monitoring the selected node.
+* Monitored items survive a reconnection: switching endpoint, or reconnecting from the recovery screen, creates them again on the new session.
 
 ### ⚡ Method Calls (New!)
 Select a method in the tree and press **`k`**: a dialog shows one field per input argument, with its data type, description and what to type.
@@ -234,7 +237,8 @@ On the first ECC connection the server rejects the unknown client certificate: m
 ### Endpoint Viewer
 * **`Arrow Up / Down`**: Select an endpoint.
 * **`Tab`**: Switch between the endpoint list and the details.
-* **`Enter`**: Write the command line for the selected endpoint into the log.
+* **`Enter`**: Switch the connection to the selected endpoint (asks first: `y` to switch, `n` or `Escape` to cancel).
+* **`l`**: Write the command line for the selected endpoint into the log.
 * **`c`**: Show / hide this client's RSA and ECC certificates.
 * **`R`**: Refresh.
 * **`Escape`, `q` or `e`**: Close.

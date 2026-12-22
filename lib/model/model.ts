@@ -104,7 +104,7 @@ export interface MethodCallOutcome {
   durationMs: number;
 }
 
-export type ConnectResult = { ok: true } | { ok: false; failure: ConnectionFailure };
+export type ConnectResult = { ok: true; restoredMonitoredItems?: number } | { ok: false; failure: ConnectionFailure };
 
 export interface ReconnectOptions {
   securityMode?: MessageSecurityMode;
@@ -231,6 +231,10 @@ export class Model extends EventEmitter {
   public verbose: boolean = false;
   private endpointUrl: string = "";
   private monitoredItemsListData: any[] = [];
+  /** the monitored nodes, by NodeId string: they survive a reconnection (switching endpoint) */
+  private monitoredNodes = new Map<string, any>();
+  /** monitored nodes to create again once a reconnection succeeds */
+  private nodesToRestore: any[] = [];
   private clientAlarms: ClientAlarmList = new ClientAlarmList();
   private enumDefinitionCache: Map<string, Map<number, string> | null> = new Map();
   private typeNameCache: Map<string, string> = new Map();
@@ -433,6 +437,15 @@ export class Model extends EventEmitter {
     if (!this.clientParameters) {
       throw new Error("reconnect called before initialize");
     }
+    // the monitored items die with the session: remember them, to create them again on the new one
+    for (const node of this.monitoredNodes.values()) {
+      node.monitoredItem = null;
+      if (!this.nodesToRestore.includes(node)) this.nodesToRestore.push(node);
+    }
+    this.monitoredNodes.clear();
+    this.monitoredItemsListData = [];
+    this.emit("monitoredItemListUpdated", this.monitoredItemsListData);
+
     await this.disconnect().catch(() => undefined);
     this.clearCache();
     const { certificateFile, clientCertificateManager, applicationName, applicationUri } = this.clientParameters;
@@ -445,7 +458,31 @@ export class Model extends EventEmitter {
       applicationName,
       applicationUri
     );
-    return this.doConnect(this.endpointUrl, options.userIdentity ?? this.userIdentity ?? { type: UserTokenType.Anonymous });
+    const result = await this.doConnect(this.endpointUrl, options.userIdentity ?? this.userIdentity ?? { type: UserTokenType.Anonymous });
+    if (!result.ok) {
+      return result;
+    }
+    const nodes = this.nodesToRestore;
+    this.nodesToRestore = [];
+    for (const node of nodes) {
+      await this.monitor_item({ node } as TreeItem);
+    }
+    return { ok: true, restoredMonitoredItems: nodes.length };
+  }
+
+  /** true when the node is in the Monitored Items list */
+  public isMonitored(nodeId: NodeId | string): boolean {
+    return this.monitoredNodes.has(nodeId.toString());
+  }
+
+  /** the number of monitored items, including the ones waiting for a reconnection */
+  public get monitoredItemCount(): number {
+    return this.monitoredNodes.size + this.nodesToRestore.length;
+  }
+
+  /** the NodeId of the n-th row of the Monitored Items list */
+  public monitoredNodeIdAt(index: number): string | undefined {
+    return this.monitoredItemsListData[index]?.[1];
   }
 
   /** true when the SecureChannel uses one of the ECC security policies */
@@ -621,6 +658,9 @@ export class Model extends EventEmitter {
   public async monitor_item(treeItem: TreeItem) {
     if (!this.subscription || !this.session) return;
     const node = treeItem.node;
+    const key = node.nodeId.toString();
+    if (this.monitoredNodes.has(key)) return;
+    this.monitoredNodes.set(key, node);
 
     // Fetch DataType if not already present on the node
     if (!node.dataTypeNodeId) {
@@ -652,6 +692,7 @@ export class Model extends EventEmitter {
       MonitoringMode.Reporting,
       (err: Error | null, monitoredItem?: ClientMonitoredItem) => {
         if (err || !monitoredItem) {
+          this.monitoredNodes.delete(key);
           console.log("cannot create monitored item", err ? err.message : "unknown error");
           return;
         }
@@ -689,23 +730,25 @@ export class Model extends EventEmitter {
   }
 
   public unmonitor_item(treeItem: TreeItem) {
-    const node = treeItem.node;
+    return this.unmonitorNodeId(treeItem.node.nodeId.toString());
+  }
 
-    // terminate subscription
-    node.monitoredItem.terminate(() => {
-      let index = -1;
-      this.monitoredItemsListData.forEach((entry, i) => {
-        if (entry[1] == node.nodeId.toString()) {
-          index = i;
-        }
-      });
-      if (index > -1) {
-        this.monitoredItemsListData.splice(index, 1);
-      }
-
-      node.monitoredItem = null;
-      this.emit("monitoredItemListUpdated", this.monitoredItemsListData);
-    });
+  /** stop monitoring a node, by its NodeId string; false when it was not monitored */
+  public unmonitorNodeId(key: string): boolean {
+    const node = this.monitoredNodes.get(key);
+    if (!node) {
+      return false;
+    }
+    this.monitoredNodes.delete(key);
+    const index = this.monitoredItemsListData.findIndex((entry) => entry[1] === key);
+    if (index > -1) {
+      this.monitoredItemsListData.splice(index, 1);
+    }
+    const monitoredItem: ClientMonitoredItem | undefined = node.monitoredItem;
+    node.monitoredItem = null;
+    this.emit("monitoredItemListUpdated", this.monitoredItemsListData);
+    monitoredItem?.terminate().catch(() => undefined);
+    return true;
   }
 
   public async installAlarmMonitoring() {
