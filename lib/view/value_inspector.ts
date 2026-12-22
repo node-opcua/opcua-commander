@@ -101,8 +101,9 @@ export class ValueInspector {
     switch (key.full) {
       case "escape":
       case "q":
+      // blessed sends "return" then "enter" for one Enter press: react to "enter" only, or the
+      // "return" of the Enter that opened the inspector would close it at once
       case "enter":
-      case "return":
         this.close();
         return;
       case "up":

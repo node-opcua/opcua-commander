@@ -286,8 +286,8 @@ export class ConnectionRecovery {
           void this.connect("connecting anonymously…", { userIdentity: { type: UserTokenType.Anonymous } });
         }
         break;
-      case "enter":
-      case "return": {
+      // one Enter press arrives as "return" and "enter": react to "enter" only
+      case "enter": {
         const ep = this.selectedEndpoint();
         if (ep && ep.policy.supported) {
           void this.connect(`connecting to #${ep.index}: ${securityModeName(ep.securityMode)} · ${ep.policy.name}…`, {

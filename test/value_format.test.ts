@@ -1,5 +1,6 @@
 process.env.TERM = "ansi";
 import { EventEmitter } from "events";
+import blessed from "blessed";
 import { describe, it, expect } from "vitest";
 import { DataType, DataValue, StatusCodes, Variant, VariantArrayType } from "node-opcua-client";
 
@@ -76,6 +77,22 @@ describe("value formatting", () => {
 });
 
 describe("value inspector", () => {
+  it("stays open when a real Enter opens it from a list", () => {
+    const screen = headlessScreen();
+    const inspector = new ValueInspector(screen, new EventEmitter() as any);
+    const list = blessed.list({ parent: screen, keys: true, items: ["ImageJPG"] }) as any;
+    const node: any = { displayName: "ImageJPG", nodeId: { toString: () => "ns=1;s=x" }, lastDataValue: undefined };
+    list.key(["enter"], () => inspector.open(node)); // as the Monitored Items list does
+    list.focus();
+    // the terminal sends "\r": blessed emits an "enter" key event, then a "return" one
+    screen.program.input.emit("keypress", "\r", { name: "return", sequence: "\r", ctrl: false, meta: false, shift: false });
+    expect(inspector.isOpen).toBe(true);
+    // and a real Enter closes it
+    screen.program.input.emit("keypress", "\r", { name: "return", sequence: "\r", ctrl: false, meta: false, shift: false });
+    expect(inspector.isOpen).toBe(false);
+    screen.destroy();
+  });
+
   it("opens on a ByteString in hex, switches view, follows the live value, closes", async () => {
     const screen = headlessScreen();
     const model = new EventEmitter();

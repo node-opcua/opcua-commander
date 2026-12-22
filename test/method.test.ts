@@ -2,7 +2,7 @@ process.env.TERM = "ansi";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { describe, it, beforeAll, afterAll, expect } from "vitest";
+import { describe, it, beforeAll, afterAll, expect, vi } from "vitest";
 import { OPCUAServer, DataTypeIds, StatusCodes as ServerStatusCodes, Variant as ServerVariant } from "node-opcua";
 import { DataType, MessageSecurityMode, NodeId, SecurityPolicy, StatusCodes, UserTokenType } from "node-opcua-client";
 
@@ -136,8 +136,12 @@ describe("method call", () => {
       press("tab", "tab");
       clear();
       type("[x]");
-      press("enter", "enter");
+      // a real Enter: the terminal sends "\r", which blessed turns into a "return" and an "enter" key event
+      const calls = vi.spyOn(model, "callMethod");
+      screen.program.input.emit("keypress", "\r", { name: "return", sequence: "\r", ctrl: false, meta: false, shift: false });
       await new Promise((r) => setTimeout(r, 500));
+      expect(calls).toHaveBeenCalledTimes(1);
+      calls.mockRestore();
       expect(text()).toContain("speed=4 count=3 state=1 tags=x");
       expect(text()).toMatch(/Doubled\s+Double\s+8/);
       expect(text()).toContain("✔ Good");
