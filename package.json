@@ -1,6 +1,6 @@
 {
   "name": "opcua-commander",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "type": "module",
   "description": "OPCUA CLI client - RSA and ECC (Elliptic Curve Cryptography) secure connections, endpoint viewer",
   "main": "bin/bundle.cjs",
