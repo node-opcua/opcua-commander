@@ -5,56 +5,14 @@
  * given its width, so columns stay aligned.
  */
 import blessed from "blessed";
+import { isDark, mix, parseHex, toHex } from "../../lib/theme/color.js";
+import { backgroundOf, painterOf } from "../../lib/theme/painter.js";
 
 const CELL_WIDTH = 8.4;
 const CELL_HEIGHT = 18;
 const FONT_SIZE = 14;
 const PADDING = 14;
 const TITLE_BAR = 34;
-
-/** a dark theme (One Dark): the 16 base colours, then the xterm 256-colour cube and greys */
-const BASE = [
-  "#1e2127", "#e06c75", "#98c379", "#d19a66", "#61afef", "#c678dd", "#56b6c2", "#abb2bf",
-  "#5c6370", "#ef7b84", "#a9d18e", "#e5c07b", "#74bdf7", "#d78ce8", "#6fc6d1", "#ffffff",
-];
-const DEFAULT_FG = "#c8ccd4";
-const DEFAULT_BG = "#23272e";
-
-function xterm(index: number): string {
-  if (index < 16) return BASE[index];
-  if (index < 232) {
-    const i = index - 16;
-    const level = (n: number) => (n === 0 ? 0 : 55 + n * 40);
-    const hex = (n: number) => level(n).toString(16).padStart(2, "0");
-    return `#${hex(Math.floor(i / 36))}${hex(Math.floor(i / 6) % 6)}${hex(i % 6)}`;
-  }
-  const grey = (8 + (index - 232) * 10).toString(16).padStart(2, "0");
-  return `#${grey}${grey}${grey}`;
-}
-
-interface Style {
-  fg: string;
-  bg: string | undefined;
-  bold: boolean;
-  underline: boolean;
-  invisible: boolean;
-}
-
-/** blessed packs a cell's attributes as flags << 18 | fg << 9 | bg; 0x1ff is the terminal's default colour */
-function styleOf(attr: number): Style {
-  const bg = attr & 0x1ff;
-  const fg = (attr >> 9) & 0x1ff;
-  const flags = attr >> 18;
-  let fore = fg === 0x1ff ? DEFAULT_FG : xterm(fg);
-  let back = bg === 0x1ff ? undefined : xterm(bg);
-  if (flags & 8) {
-    // inverse
-    const f = fore;
-    fore = back ?? DEFAULT_BG;
-    back = f;
-  }
-  return { fg: fore, bg: back, bold: !!(flags & 1), underline: !!(flags & 2), invisible: !!(flags & 16) };
-}
 
 /** the segments of a box-drawing character: which of its four arms it has */
 const BOX: Record<string, string> = {
@@ -76,6 +34,8 @@ interface Drawing {
   width: number;
   height: number;
   elements: string[];
+  /** the background of the theme */
+  background: string;
 }
 
 function drawScreen(screen: blessed.Widgets.Screen): Drawing {
@@ -89,6 +49,13 @@ function drawScreen(screen: blessed.Widgets.Screen): Drawing {
   const backgrounds: string[] = [];
   const texts: string[] = [];
   const strokes = new Map<string, string[]>();
+  const painter = painterOf(screen);
+  const background = backgroundOf(painter.theme) ?? "#000000";
+  // the window already has the background of the theme
+  const styleOf = (attr: number) => {
+    const { fg, bg, ...rest } = painter.styleOf(attr);
+    return { ...rest, fg: fg ?? "#ffffff", bg: bg === background ? undefined : bg };
+  };
 
   lines.forEach((line, row) => {
     const top = y0 + row * CELL_HEIGHT;
@@ -156,6 +123,7 @@ function drawScreen(screen: blessed.Widgets.Screen): Drawing {
   return {
     width,
     height,
+    background,
     elements: [
       `<g font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="${FONT_SIZE}">`,
       ...backgrounds,
@@ -168,12 +136,16 @@ function drawScreen(screen: blessed.Widgets.Screen): Drawing {
 
 const TITLE_FONT = `font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"`;
 
+const ink = (background: string, strength: number) => toHex(mix(parseHex(background), isDark(parseHex(background)) ? [255, 255, 255] : [0, 0, 0], strength));
+const titleBar = (background: string) => ink(background, 0.07);
+
 /** a terminal window: the frame, its three dots, then what goes in it */
-function windowSvg(width: number, height: number, label: string, inside: string[]): string {
+function windowSvg(width: number, height: number, background: string, label: string, inside: string[]): string {
+  const bar = titleBar(background);
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(0)}" height="${height.toFixed(0)}" viewBox="0 0 ${width.toFixed(0)} ${height.toFixed(0)}" role="img" aria-label="${escapeXml(label)}">`,
-    `<rect width="100%" height="100%" rx="10" fill="${DEFAULT_BG}"/>`,
-    `<rect width="100%" height="${TITLE_BAR}" rx="10" fill="#1b1e23"/><rect y="${TITLE_BAR - 10}" width="100%" height="10" fill="#1b1e23"/>`,
+    `<rect width="100%" height="100%" rx="10" fill="${background}"/>`,
+    `<rect width="100%" height="${TITLE_BAR}" rx="10" fill="${bar}"/><rect y="${TITLE_BAR - 10}" width="100%" height="10" fill="${bar}"/>`,
     `<circle cx="20" cy="17" r="6" fill="#ff5f57"/><circle cx="40" cy="17" r="6" fill="#febc2e"/><circle cx="60" cy="17" r="6" fill="#28c840"/>`,
     ...inside,
     `</svg>`,
@@ -181,24 +153,27 @@ function windowSvg(width: number, height: number, label: string, inside: string[
   ].join("\n");
 }
 
-const titleText = (width: number, title: string, fill = "#8b929e") =>
+const titleText = (width: number, title: string, fill: string) =>
   `<text x="${(width / 2).toFixed(0)}" y="22" text-anchor="middle" fill="${fill}" ${TITLE_FONT} font-size="13">${escapeXml(title)}</text>`;
 
 export function screenToSvg(screen: blessed.Widgets.Screen, options: SvgOptions): string {
   const drawing = drawScreen(screen);
-  return windowSvg(drawing.width, drawing.height, options.title, [titleText(drawing.width, options.title), ...drawing.elements]);
+  return windowSvg(drawing.width, drawing.height, drawing.background, options.title, [titleText(drawing.width, options.title, ink(drawing.background, 0.6)), ...drawing.elements]);
 }
 
 /** one screen of the tour, and what the window title says while it shows */
 export interface TourScene {
   screen: string[];
   caption: string;
+  width: number;
+  height: number;
+  background: string;
 }
 
 /** a screen kept for the tour: drawn now, shown later */
-export function tourScene(screen: blessed.Widgets.Screen, caption: string): TourScene & { width: number; height: number } {
+export function tourScene(screen: blessed.Widgets.Screen, caption: string): TourScene {
   const drawing = drawScreen(screen);
-  return { screen: drawing.elements, caption, width: drawing.width, height: drawing.height };
+  return { screen: drawing.elements, caption, width: drawing.width, height: drawing.height, background: drawing.background };
 }
 
 /**
@@ -206,8 +181,8 @@ export function tourScene(screen: blessed.Widgets.Screen, caption: string): Tour
  * animation, which GitHub plays in a README image. Dots on the title bar say
  * which screen of how many shows. With reduced motion asked for, the first screen stays.
  */
-export function tourSvg(scenes: (TourScene & { width: number; height: number })[], label: string, seconds = 4.5): string {
-  const { width, height } = scenes[0];
+export function tourSvg(scenes: TourScene[], label: string, seconds = 4.5): string {
+  const { width, height, background } = scenes[0];
   const count = scenes.length;
   const cycle = seconds * count;
   // a scene's share of the cycle, in %: fade in, stay, fade out
@@ -223,17 +198,17 @@ export function tourSvg(scenes: (TourScene & { width: number; height: number })[
     `</style>`,
   ];
   const dotX = (i: number) => width - 20 - (count - 1 - i) * 16;
-  const dots = scenes.map((_, i) => `<circle cx="${dotX(i)}" cy="17" r="4" fill="#3a3f4b"/>`);
+  const dots = scenes.map((_, i) => `<circle cx="${dotX(i)}" cy="17" r="4" fill="${ink(background, 0.2)}"/>`);
   const groups = scenes.map((scene, i) =>
     [
       `<g class="scene s${i}">`,
-      titleText(width, `opcua-commander — ${scene.caption}`, "#c8ccd4"),
+      titleText(width, `opcua-commander — ${scene.caption}`, ink(background, 0.8)),
       `<circle cx="${dotX(i)}" cy="17" r="4" fill="#61afef"/>`,
       ...scene.screen,
       `</g>`,
     ].join("\n")
   );
-  return windowSvg(width, height, label, [...style, ...dots, ...groups]);
+  return windowSvg(width, height, background, label, [...style, ...dots, ...groups]);
 }
 
 /** the screen as plain text, to wait until it shows something */

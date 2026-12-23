@@ -4,6 +4,7 @@
  * of the call, in place. The values typed are kept per method for the session.
  */
 import blessed from "blessed";
+import "../theme/roles.js";
 import { DataType, NodeId, StatusCodes, Variant } from "node-opcua-client";
 import type { MethodArgumentInfo, MethodCallOutcome, MethodInfo, Model } from "../model/model.js";
 import { describeExpectedInput, formatVariant, isArrayRank, parseValue, ParseResult } from "../model/value_parser.js";
@@ -89,14 +90,14 @@ export class MethodCallDialog {
       height: 9,
       border: "line",
       tags: true,
-      label: ` {bold}{cyan-fg}Call{/cyan-fg}{/bold} ${esc(displayName ?? methodId.toString())} `,
-      style: { border: { fg: "cyan" }, bg: "black" },
+      label: ` {bold}{title-fg}Call{/title-fg}{/bold} ${esc(displayName ?? methodId.toString())} `,
+      style: { border: { fg: "popup" } },
     });
     // the dialog reads every key while it is open: the menu, Tab and q must not act behind it
     this.screen.grabKeys = true;
     this.container.on("keypress", (ch: string, key: blessed.Widgets.Events.IKeyEventArg) => this.onKey(ch, key));
     this.container.focus();
-    this.container.setContent(" {gray-fg}reading the method's arguments…{/gray-fg}");
+    this.container.setContent(" {muted-fg}reading the method's arguments…{/muted-fg}");
     this.screen.render();
 
     try {
@@ -105,7 +106,7 @@ export class MethodCallDialog {
       this.info = info;
       const saved = MethodCallDialog.remembered.get(methodId.toString());
       this.texts = info.inputArguments.map((arg, i) => saved?.[i] ?? initialText(arg));
-      this.container.setLabel(` {bold}{cyan-fg}Call{/cyan-fg}{/bold} {bold}${esc(info.objectName)}.${esc(info.methodName)}{/bold}() `);
+      this.container.setLabel(` {bold}{title-fg}Call{/title-fg}{/bold} {bold}${esc(info.objectName)}.${esc(info.methodName)}{/bold}() `);
     } catch (err) {
       this.loadError = (err as Error).message;
     }
@@ -212,26 +213,26 @@ export class MethodCallDialog {
   public lines(innerWidth: number): string[] {
     if (this.loadError) {
       return [
-        ` {red-fg}✖ cannot read this method's arguments: ${esc(this.loadError)}{/red-fg}`,
+        ` {error-fg}✖ cannot read this method's arguments: ${esc(this.loadError)}{/error-fg}`,
         "",
-        " {yellow-fg}Esc{/yellow-fg} close",
+        " {key-fg}Esc{/key-fg} close",
       ];
     }
     const info = this.info;
     if (!info) {
-      return [" {gray-fg}reading the method's arguments…{/gray-fg}"];
+      return [" {muted-fg}reading the method's arguments…{/muted-fg}"];
     }
     const out: string[] = [];
     out.push(
-      ` {gray-fg}method{/gray-fg} ${esc(info.methodId.toString())}   {gray-fg}object{/gray-fg} ${esc(info.objectId?.toString() ?? "unknown")}`
+      ` {muted-fg}method{/muted-fg} ${esc(info.methodId.toString())}   {muted-fg}object{/muted-fg} ${esc(info.objectId?.toString() ?? "unknown")}`
     );
     if (!info.executable) {
-      out.push(" {yellow-fg}⚠ the server says this method is not executable{/yellow-fg}");
+      out.push(" {warn-fg}⚠ the server says this method is not executable{/warn-fg}");
     } else if (!info.userExecutable) {
-      out.push(" {yellow-fg}⚠ the server says your user may not execute this method{/yellow-fg}");
+      out.push(" {warn-fg}⚠ the server says your user may not execute this method{/warn-fg}");
     }
     if (!info.objectId) {
-      out.push(" {red-fg}✖ no object has this method as a component: it cannot be called{/red-fg}");
+      out.push(" {error-fg}✖ no object has this method as a component: it cannot be called{/error-fg}");
     }
 
     const all = [...info.inputArguments, ...info.outputArguments];
@@ -247,7 +248,7 @@ export class MethodCallDialog {
     out.push("");
     out.push(" {bold}Input arguments{/bold}");
     if (info.inputArguments.length === 0) {
-      out.push("   {gray-fg}none{/gray-fg}");
+      out.push("   {muted-fg}none{/muted-fg}");
     }
     info.inputArguments.forEach((arg, i) => {
       const isCurrent = i === this.current;
@@ -255,40 +256,40 @@ export class MethodCallDialog {
       const serverStatus = serverResults[i];
       const serverBad = serverStatus && serverStatus.value !== StatusCodes.Good.value;
       const marker = serverBad
-        ? "{red-fg}✖{/red-fg}"
+        ? "{error-fg}✖{/error-fg}"
         : r.ok
-          ? "{green-fg}✔{/green-fg}"
+          ? "{ok-fg}✔{/ok-fg}"
           : this.attempted || this.texts[i] !== ""
-            ? "{red-fg}✖{/red-fg}"
-            : "{gray-fg}·{/gray-fg}";
-      const pointer = isCurrent ? "{cyan-fg}▶{/cyan-fg}" : " ";
+            ? "{error-fg}✖{/error-fg}"
+            : "{muted-fg}·{/muted-fg}";
+      const pointer = isCurrent ? "{accent-fg}▶{/accent-fg}" : " ";
       const name = isCurrent ? `{bold}${esc(arg.name.padEnd(nameW))}{/bold}` : esc(arg.name.padEnd(nameW));
       const value = isCurrent
         ? `{underline}${esc(fit(this.texts[i], true))}{/underline}{inverse} {/inverse}`
         : esc(fit(this.texts[i], false));
-      out.push(` ${pointer} ${name}  {gray-fg}${esc(typeLabel(arg).padEnd(typeW))}{/gray-fg}  ${value}  ${marker}`);
+      out.push(` ${pointer} ${name}  {muted-fg}${esc(typeLabel(arg).padEnd(typeW))}{/muted-fg}  ${value}  ${marker}`);
       const indent = " ".repeat(3 + nameW + 2);
       if (serverBad) {
-        out.push(`${indent}{red-fg}the server rejected this argument: ${esc(serverStatus.name)}{/red-fg}`);
+        out.push(`${indent}{error-fg}the server rejected this argument: ${esc(serverStatus.name)}{/error-fg}`);
       } else if (!r.ok && (this.attempted || this.texts[i] !== "")) {
-        out.push(`${indent}{red-fg}${esc(r.error)}{/red-fg}`);
+        out.push(`${indent}{error-fg}${esc(r.error)}{/error-fg}`);
       } else if (isCurrent) {
         const hint = [arg.description, describeExpectedInput(arg)].filter(Boolean).join(" · ");
-        out.push(`${indent}{gray-fg}${esc(hint)}{/gray-fg}`);
+        out.push(`${indent}{muted-fg}${esc(hint)}{/muted-fg}`);
       }
     });
 
     out.push("");
     out.push(" {bold}Output arguments{/bold}");
     if (info.outputArguments.length === 0) {
-      out.push("   {gray-fg}none{/gray-fg}");
+      out.push("   {muted-fg}none{/muted-fg}");
     }
     info.outputArguments.forEach((arg, i) => {
-      let value = "{gray-fg}—{/gray-fg}";
+      let value = "{muted-fg}—{/muted-fg}";
       if (this.state.kind === "done" && this.state.outcome.outputArguments[i]) {
         value = `{bold}${esc(formatVariant(this.state.outcome.outputArguments[i], arg.enumValues))}{/bold}`;
       }
-      out.push(`   ${esc(arg.name.padEnd(nameW))}  {gray-fg}${esc(typeLabel(arg).padEnd(typeW))}{/gray-fg}  ${value}`);
+      out.push(`   ${esc(arg.name.padEnd(nameW))}  {muted-fg}${esc(typeLabel(arg).padEnd(typeW))}{/muted-fg}  ${value}`);
     });
 
     out.push("");
@@ -297,13 +298,13 @@ export class MethodCallDialog {
         const invalid = info.inputArguments.filter((_, i) => !this.parsed(i).ok).length;
         out.push(
           invalid && this.attempted
-            ? ` {red-fg}fix ${invalid} argument${invalid > 1 ? "s" : ""} to call the method{/red-fg}`
-            : ` {gray-fg}press Enter to call ${esc(info.methodName)} on ${esc(info.objectName)}{/gray-fg}`
+            ? ` {error-fg}fix ${invalid} argument${invalid > 1 ? "s" : ""} to call the method{/error-fg}`
+            : ` {muted-fg}press Enter to call ${esc(info.methodName)} on ${esc(info.objectName)}{/muted-fg}`
         );
         break;
       }
       case "calling":
-        out.push(" {yellow-fg}calling…{/yellow-fg}");
+        out.push(" {warn-fg}calling…{/warn-fg}");
         break;
       case "done": {
         const sc = this.state.outcome.statusCode;
@@ -311,17 +312,17 @@ export class MethodCallDialog {
         const times = this.callCount > 1 ? ` · call #${this.callCount}` : "";
         out.push(
           good
-            ? ` {green-fg}✔ ${esc(sc.name)}{/green-fg} {gray-fg}· ${this.state.outcome.durationMs} ms${times}{/gray-fg}`
-            : ` {red-fg}✖ ${esc(sc.name)}{/red-fg} {gray-fg}${esc(sc.description)} · ${this.state.outcome.durationMs} ms${times}{/gray-fg}`
+            ? ` {ok-fg}✔ ${esc(sc.name)}{/ok-fg} {muted-fg}· ${this.state.outcome.durationMs} ms${times}{/muted-fg}`
+            : ` {error-fg}✖ ${esc(sc.name)}{/error-fg} {muted-fg}${esc(sc.description)} · ${this.state.outcome.durationMs} ms${times}{/muted-fg}`
         );
         break;
       }
       case "failed":
-        out.push(` {red-fg}✖ ${esc(this.state.message)}{/red-fg}`);
+        out.push(` {error-fg}✖ ${esc(this.state.message)}{/error-fg}`);
         break;
     }
     out.push(
-      " {yellow-fg}Tab/↑↓{/yellow-fg} argument  {yellow-fg}Enter{/yellow-fg} call  {yellow-fg}Ctrl-U{/yellow-fg} clear  {yellow-fg}Esc{/yellow-fg} close"
+      " {key-fg}Tab/↑↓{/key-fg} argument  {key-fg}Enter{/key-fg} call  {key-fg}Ctrl-U{/key-fg} clear  {key-fg}Esc{/key-fg} close"
     );
     return out;
   }

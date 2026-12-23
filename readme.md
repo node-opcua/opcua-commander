@@ -41,7 +41,7 @@ Then press **`?`** for help, **`e`** for the endpoints, **`s`** for the server v
 
 ### Explore the address space
 
-The tree shows every node with its type, and each namespace in its own colour (**`n`** shows the namespace table). The panel on the right shows the attributes of the selected node, with units and EURange; **`r`** switches it to the node's references (**`f`** forward, **`b`** backward, **`a`** all), and **`Enter`** on a reference jumps to its target.
+The tree shows every node with its type, and each namespace in its own colour (**`n`** shows the namespace table). The panel on the right shows the attributes of the selected node, with units and EURange; **`r`** switches it to the node's references, grouped by ReferenceType, each target with its type definition and its NodeId (**`f`** forward, **`b`** backward, **`a`** all). **`Enter`** on a reference jumps to its target.
 
 - **Go straight to a node**: press **`/`**, type `ns=2;s=MyVariable`, `nsu=http://…;i=1001` or a name, and press **`Enter`**. The tree expands down to the node.
 - **Go back and forward** through the nodes you visited with **`[`** and **`]`**.
@@ -49,6 +49,8 @@ The tree shows every node with its type, and each namespace in its own colour (*
 - **Toggle subtype mode** with **`h`**, to walk type hierarchies through `HasSubtype` only.
 
 <p align="center"><img src="docs/screenshots/main.svg" alt="The address space tree, the attributes of an AnalogItem, and live values with their units and range gauges"></p>
+
+<p align="center"><img src="docs/screenshots/references.svg" alt="The references of a boiler, grouped by ReferenceType: HasTypeDefinition, HasComponent, with the type definition and the NodeId of each target"></p>
 
 ### Monitor live values
 
@@ -117,6 +119,16 @@ The view opens as a popup; **`d`** docks it beside the tree.
 
   Where the server answers, its endpoints are listed: pick one to connect to it without restarting.
 
+### Dark, light, or your own theme
+
+opcua-commander asks the terminal for its background and starts in dark or in light to match. Press **`t`** to choose another theme: each one is shown on the live screen as you move, **`Enter`** keeps it for the next time, **`Esc`** goes back.
+
+- Built in: `dark`, `light`, `catppuccin-mocha`, `catppuccin-latte`, `dracula`, `gruvbox-dark`, `gruvbox-light`, `nord`, `solarized-dark`, `solarized-light`, `tokyo-night`, and `terminal`, which keeps the colours of your terminal.
+- **Any [btop](https://github.com/aristocratos/btop) theme**: those installed with btop or in `~/.config/btop/themes` are in the list, and `--theme ./my.theme` takes a file.
+- Whatever the theme, a text too close to its background is made lighter or darker until it reads (a contrast of at least 4.5 to 1).
+
+<p align="center"><img src="docs/screenshots/themes.svg" alt="The theme picker over the main view, showing the light theme"></p>
+
 ---
 
 ## Install
@@ -145,6 +157,7 @@ opcua-commander needs Node.js 20 or newer. On the first start it makes its own R
 | `-u, --userName <name>`, `-p, --password <password>` | log in with a user name and password |
 | `-c, --userCertificate <file>`, `-k, --userCertificatePrivateKey <file>` | log in with an X509 user certificate |
 | `-l, --endpoints` | print the server's endpoints, certificates and connect commands, then exit |
+| `--theme <theme>` | `auto` (dark or light, like the terminal), a built-in theme, a btop theme by name, or a `.theme` file |
 | `--showNamespace` | show the namespace index in the tree |
 
 Names are case-insensitive. A policy without a mode means `SignAndEncrypt`. Unknown or contradictory options are reported instead of falling back to an insecure connection.
@@ -153,7 +166,7 @@ Names are case-insensitive. A policy without a mode means `SignAndEncrypt`. Unkn
 
 | Where | Keys |
 | --- | --- |
-| **Anywhere** | **`?`** help · **`Tab`** / **`Shift-Tab`** next / previous panel · **`e`** endpoints · **`s`** server view · **`n`** namespaces · **`a`** alarms · **`i`** switch user · **`q`** quit |
+| **Anywhere** | **`?`** help · **`Tab`** / **`Shift-Tab`** next / previous panel · **`e`** endpoints · **`s`** server view · **`n`** namespaces · **`a`** alarms · **`i`** switch user · **`t`** theme · **`q`** quit |
 | **Tree** | **`↑ ↓`** move · **`→ +`** expand · **`← -`** collapse · **`/`** or **`f`** find or go to a NodeId · **`m`** monitor · **`k`** call a method · **`w`** write · **`r`** attributes ↔ references · **`[`** **`]`** back / forward · **`h`** subtype mode |
 | **Find bar** | **`Enter`** go · **`F3`** / **`Shift-F3`** next / previous match · **`Ctrl-U`** clear · **`Esc`** cancel |
 | **References** | **`f`** forward · **`b`** backward · **`a`** all · **`Enter`** go to the target |

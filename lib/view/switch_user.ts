@@ -64,7 +64,7 @@ export function openSwitchUser(
       console.log(`✖ user not changed: ${result.reason} - still running as ${model.currentUser}`);
       choicePrompt.open(
         "User not changed",
-        [`{red-fg}${blessed.escape(result.reason)}{/red-fg}`, `Still running as {bold}${blessed.escape(model.currentUser)}{/bold}`],
+        [`{error-fg}${blessed.escape(result.reason)}{/error-fg}`, `Still running as {bold}${blessed.escape(model.currentUser)}{/bold}`],
         [
           { key: "r", label: "try again", run: () => openSwitchUser(model, choicePrompt, textPrompt, memory, onDone) },
           { key: "escape", label: "close" },
@@ -96,7 +96,7 @@ export function openSwitchUser(
   const askCertificate = () =>
     textPrompt.open({
       title: "Switch user: X509 certificate",
-      label: "Certificate file {gray-fg}(PEM or DER){/gray-fg}",
+      label: "Certificate file {muted-fg}(PEM or DER){/muted-fg}",
       initial: memory.certificateFile ?? "",
       required: true,
       submitLabel: "next",
@@ -104,7 +104,7 @@ export function openSwitchUser(
         memory.certificateFile = certificateFile;
         textPrompt.open({
           title: "Switch user: private key",
-          label: "Private key file {gray-fg}(PEM){/gray-fg}",
+          label: "Private key file {muted-fg}(PEM){/muted-fg}",
           initial: memory.privateKeyFile ?? "",
           required: true,
           submitLabel: "switch",
@@ -116,7 +116,7 @@ export function openSwitchUser(
             } catch (err) {
               const reason = (err as Error).message;
               console.log(`✖ user not changed: ${reason}`);
-              choicePrompt.open("User not changed", [`{red-fg}${blessed.escape(reason)}{/red-fg}`], [
+              choicePrompt.open("User not changed", [`{error-fg}${blessed.escape(reason)}{/error-fg}`], [
                 { key: "r", label: "try again", run: askCertificate },
                 { key: "escape", label: "close" },
               ]);
@@ -140,7 +140,7 @@ export function openSwitchUser(
     [
       `Running as {bold}${blessed.escape(model.currentUser)}{/bold}`,
       `This endpoint accepts: ${blessed.escape(acceptedText)}`,
-      "{gray-fg}the session stays open: subscriptions and monitored items are kept{/gray-fg}",
+      "{muted-fg}the session stays open: subscriptions and monitored items are kept{/muted-fg}",
     ],
     choices
   );

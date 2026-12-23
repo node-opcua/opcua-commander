@@ -6,6 +6,7 @@
  * leaving the app.
  */
 import blessed from "blessed";
+import "../theme/roles.js";
 import { MessageSecurityMode, SecurityPolicy, UserTokenType } from "node-opcua-client";
 import { readCertificate } from "node-opcua-crypto";
 import type { Model } from "../model/model.js";
@@ -87,8 +88,8 @@ export class ConnectionRecovery {
       height: "90%",
       border: "line",
       tags: true,
-      label: ` {bold}{red-fg}✖ Cannot connect{/red-fg}{/bold} {gray-fg}${p.text(info.endpointUrl)}{/gray-fg} `,
-      style: { border: { fg: "red" }, bg: "black" },
+      label: ` {bold}{error-fg}✖ Cannot connect{/error-fg}{/bold} {muted-fg}${p.text(info.endpointUrl)}{/muted-fg} `,
+      style: { border: { fg: "error" } },
     });
     this.infoBox = blessed.box({ parent: this.container, top: 1, left: 2, width: "100%-6", height: 1, tags: true });
     this.list = blessed.list({
@@ -100,7 +101,7 @@ export class ConnectionRecovery {
       tags: true,
       keys: false,
       mouse: true,
-      style: { selected: { bg: "blue", fg: "white", bold: true }, item: { fg: "white" } },
+      style: { selected: { bg: "selection", fg: "selectionText", bold: true } },
     });
     this.statusBox = blessed.box({ parent: this.container, bottom: 1, left: 2, width: "100%-6", height: 3, tags: true });
 
@@ -144,7 +145,7 @@ export class ConnectionRecovery {
     if (!f) return [];
     const info = this.model.getConnectionInfo();
     const out: string[] = [];
-    out.push(`{bold}{red-fg}${p.text(f.title)}{/red-fg}{/bold}`);
+    out.push(`{bold}{error-fg}${p.text(f.title)}{/error-fg}{/bold}`);
     const facts = [
       f.code,
       f.stage === "channel" ? "secure channel" : "session",
@@ -152,7 +153,7 @@ export class ConnectionRecovery {
       info.identity,
       this.attempts > 1 ? `attempt ${this.attempts}` : undefined,
     ].filter(Boolean);
-    out.push(`{gray-fg}${p.text(facts.join(" · "))}{/gray-fg}`);
+    out.push(`{muted-fg}${p.text(facts.join(" · "))}{/muted-fg}`);
     out.push("");
     for (const line of wrap(f.explanation, width)) out.push(p.text(line));
     out.push("");
@@ -163,25 +164,25 @@ export class ConnectionRecovery {
 
     if (f.kind === "certificate-rejected" && info.activeCertificateFile) {
       out.push("");
-      out.push(`{bold}The certificate to trust{/bold} {gray-fg}(opcua-commander, ${this.model.isEcc() ? "ECC" : "RSA"}){/gray-fg}`);
-      out.push(`  {cyan-fg}${p.text(info.activeCertificateFile)}{/cyan-fg}`);
+      out.push(`{bold}The certificate to trust{/bold} {muted-fg}(opcua-commander, ${this.model.isEcc() ? "ECC" : "RSA"}){/muted-fg}`);
+      out.push(`  {accent-fg}${p.text(info.activeCertificateFile)}{/accent-fg}`);
       try {
         const cert = describeCertificate(readCertificate(info.activeCertificateFile));
         if (cert) {
-          out.push(`  {gray-fg}SHA-1{/gray-fg} ${p.text(cert.sha1Thumbprint)}`);
-          out.push(`  {gray-fg}${p.text(cert.subject)} · ${p.text(cert.keyDescription)}{/gray-fg}`);
+          out.push(`  {muted-fg}SHA-1{/muted-fg} ${p.text(cert.sha1Thumbprint)}`);
+          out.push(`  {muted-fg}${p.text(cert.subject)} · ${p.text(cert.keyDescription)}{/muted-fg}`);
         }
       } catch {
         // the path is enough
       }
     }
     out.push("");
-    for (const line of wrap("error: " + f.rawMessage, width)) out.push(`{gray-fg}${p.text(line)}{/gray-fg}`);
+    for (const line of wrap("error: " + f.rawMessage, width)) out.push(`{muted-fg}${p.text(line)}{/muted-fg}`);
     out.push("");
     if (this.report) {
-      out.push("{bold}Endpoints of the server{/bold} {gray-fg}↑/↓ select · Enter connect{/gray-fg}");
+      out.push("{bold}Endpoints of the server{/bold} {muted-fg}↑/↓ select · Enter connect{/muted-fg}");
     } else if (this.reportError) {
-      out.push(`{gray-fg}${p.text(this.reportError)}{/gray-fg}`);
+      out.push(`{muted-fg}${p.text(this.reportError)}{/muted-fg}`);
     }
     return out;
   }
@@ -190,9 +191,9 @@ export class ConnectionRecovery {
   private endpointLine(ep: EndpointSummary, maxLevel: number): string {
     let row = endpointRow(ep, p, false, maxLevel, 23, 6);
     const modes = this.report ? modesPickingEndpoint(this.report, ep) : [];
-    if (modes.length) row += `  {cyan-fg}${modes.map((m) => "--mode " + m).join(" ")}{/cyan-fg}`;
-    if (this.isFailedEndpoint(ep)) row += "  {red-fg}✖ failed{/red-fg}";
-    if (!ep.policy.supported) row += "  {gray-fg}not supported{/gray-fg}";
+    if (modes.length) row += `  {accent-fg}${modes.map((m) => "--mode " + m).join(" ")}{/accent-fg}`;
+    if (this.isFailedEndpoint(ep)) row += "  {error-fg}✖ failed{/error-fg}";
+    if (!ep.policy.supported) row += "  {muted-fg}not supported{/muted-fg}";
     return row;
   }
 
@@ -238,24 +239,24 @@ export class ConnectionRecovery {
     const lines: string[] = [];
     const ep = this.selectedEndpoint();
     if (this.busy) {
-      lines.push(`{yellow-fg}${p.text(this.busy)}{/yellow-fg}`);
+      lines.push(`{warn-fg}${p.text(this.busy)}{/warn-fg}`);
     } else if (ep) {
       const [command] = connectCommands(this.report!, ep);
       lines.push(
         ep.policy.supported
-          ? `{gray-fg}Enter connects to #${ep.index} · same as{/gray-fg} {cyan-fg}${p.text(command ?? "")}{/cyan-fg}`
+          ? `{muted-fg}Enter connects to #${ep.index} · same as{/muted-fg} {accent-fg}${p.text(command ?? "")}{/accent-fg}`
           : ep.policy.family === "pqc"
-            ? `{red-fg}${p.text(ep.policy.name)} is post-quantum: node-opcua has no post-quantum SecureChannel yet{/red-fg}`
-            : `{red-fg}opcua-commander does not support ${p.text(ep.policy.name)}{/red-fg}`
+            ? `{error-fg}${p.text(ep.policy.name)} is post-quantum: node-opcua has no post-quantum SecureChannel yet{/error-fg}`
+            : `{error-fg}opcua-commander does not support ${p.text(ep.policy.name)}{/error-fg}`
       );
     } else {
       lines.push("");
     }
     lines.push("");
-    const keys = ["{yellow-fg}r{/yellow-fg} retry"];
-    if (ep && ep.policy.supported) keys.push("{yellow-fg}Enter{/yellow-fg} connect to the selected endpoint");
-    if (this.failure?.kind === "identity-rejected") keys.push("{yellow-fg}a{/yellow-fg} connect anonymously");
-    keys.push("{yellow-fg}q{/yellow-fg} quit");
+    const keys = ["{key-fg}r{/key-fg} retry"];
+    if (ep && ep.policy.supported) keys.push("{key-fg}Enter{/key-fg} connect to the selected endpoint");
+    if (this.failure?.kind === "identity-rejected") keys.push("{key-fg}a{/key-fg} connect anonymously");
+    keys.push("{key-fg}q{/key-fg} quit");
     lines.push(keys.join("   "));
     this.statusBox.setContent(lines.join("\n"));
     this.screen.render();

@@ -1291,7 +1291,8 @@ export class Model extends EventEmitter {
   public async browseReferences(nodeId: NodeId): Promise<ReferenceDescription[]> {
     if (!this.session) return [];
     try {
-      const results = await this.session!.browse({
+      // all of them: a server may give them in several parts
+      const results = await browseAll(this.session, {
         nodeId,
         browseDirection: BrowseDirection.Both,
         includeSubtypes: true,

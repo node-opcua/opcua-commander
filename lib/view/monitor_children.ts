@@ -54,6 +54,6 @@ export async function offerMonitorChildren(
   const more = (own.variables.length ? own.variables : all.variables).length - preview.length;
   prompt.open("Monitor", [
     `{bold}${blessed.escape(name)}{/bold} is an object: it has no value of its own. Monitor its variables?`,
-    `{gray-fg}${blessed.escape(preview.join(", "))}${more > 0 ? `, … ${more} more` : ""}{/gray-fg}`,
+    `{muted-fg}${blessed.escape(preview.join(", "))}${more > 0 ? `, … ${more} more` : ""}{/muted-fg}`,
   ], choices);
 }

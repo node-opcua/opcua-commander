@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import { SUPPORTED_POLICIES } from "./security/security.js";
+import { BUILT_IN_THEMES } from "./theme/themes.js";
 
 export const program = new Command();
 
@@ -24,6 +25,10 @@ program
   )
   .option("--secure", "same as --mode auto (with --ecc: same as --mode ecc)", false)
   .option("-l, --endpoints", "list the endpoints of the server (security modes, RSA / ECC policies, certificates) and exit", false)
+  .option(
+    "--theme <theme>",
+    `the colours: auto (dark or light, like the terminal), ${BUILT_IN_THEMES.map((t) => t.name).join(", ")}, or a btop theme by name or .theme file`
+  )
   .option("--showNamespace", "show namespace index in the tree", false)
   .addHelpText(
     "after",
@@ -39,5 +44,5 @@ Examples:
   $ opcua-commander -e opc.tcp://localhost:4840 -P Aes256_Sha256_RsaPss -u user1 -p password1
 
 ECC security policies are experimental in node-opcua: do not rely on them where security matters.
-In the application, press [e] to open the endpoint viewer.`
+In the application, press [e] to open the endpoint viewer, [t] to choose a theme.`
   );

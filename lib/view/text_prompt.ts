@@ -11,6 +11,7 @@
  * textbox, whose input reading fights with the app's own key handling.
  */
 import blessed from "blessed";
+import "../theme/roles.js";
 
 export interface TextPromptOptions {
   title: string;
@@ -58,8 +59,8 @@ export class TextPrompt {
       height: 6,
       border: "line",
       tags: true,
-      label: ` {bold}{cyan-fg}${blessed.escape(options.title)}{/cyan-fg}{/bold} `,
-      style: { border: { fg: "cyan" }, bg: "black" },
+      label: ` {bold}{title-fg}${blessed.escape(options.title)}{/title-fg}{/bold} `,
+      style: { border: { fg: "popup" } },
     });
     // the prompt reads every key while it is open: the menu shortcuts must not act behind it
     this.screen.grabKeys = true;
@@ -119,12 +120,12 @@ export class TextPrompt {
     const width = Math.max(10, ((this.container.width as number) || 60) - 6);
     const text = this.options.mask ? "•".repeat([...this.text].length) : this.text;
     const shown = text.length > width ? "…" + text.slice(-(width - 1)) : text;
-    const help = `{yellow-fg}Enter{/yellow-fg} ${this.options.submitLabel ?? "send"}   {yellow-fg}Esc{/yellow-fg} cancel   {yellow-fg}Ctrl-U{/yellow-fg} clear`;
+    const help = `{key-fg}Enter{/key-fg} ${this.options.submitLabel ?? "send"}   {key-fg}Esc{/key-fg} cancel   {key-fg}Ctrl-U{/key-fg} clear`;
     this.container.setContent(
       [
         ` ${this.options.label}`,
         ` {bold}>{/bold} ${blessed.escape(shown)}{inverse} {/inverse}`,
-        ` ${this.warning ? `{red-fg}${this.warning}{/red-fg}` : help}`,
+        ` ${this.warning ? `{error-fg}${this.warning}{/error-fg}` : help}`,
       ].join("\n")
     );
     this.screen.render();

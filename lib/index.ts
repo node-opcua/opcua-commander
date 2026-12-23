@@ -11,6 +11,7 @@ import { describePolicy, EndpointFamily, policyShortName, resolveSecuritySetting
 import { chooseSecureEndpoint, discoverEndpoints, findMatchingEndpoint } from "./model/endpoints.js";
 import { chalkPainter, endpointRow, maxSecurityLevel, renderEndpointReport } from "./view/endpoint_format.js";
 import { version } from "./version.js";
+import { AUTO, findTheme, savedThemeName, saveThemeName, terminalColorDepth, terminalIsDark } from "./theme/select.js";
 
 import { program } from "./commander_setup.js";
 
@@ -22,6 +23,15 @@ async function main() {
   const argv = program.opts();
 
   const endpoint = argv.endpoint || program.args[0] || "opc.tcp://localhost:26543";
+
+  if (argv.theme) {
+    try {
+      findTheme(argv.theme, true); // a wrong name must show before the connection
+    } catch (err) {
+      console.log(chalk.red("Error: " + (err as Error).message));
+      process.exit(1);
+    }
+  }
 
   let security: { securityMode: MessageSecurityMode; securityPolicy: SecurityPolicy; notes: string[]; auto?: { family: EndpointFamily; option: string } };
   try {
@@ -153,7 +163,22 @@ async function main() {
       applicationUri
     );
     const result = await model.doConnect(options.endpoint, userIdentity);
-    const view = new View(model);
+    const isDark = await terminalIsDark();
+    let themeName: string = argv.theme ?? savedThemeName() ?? AUTO;
+    let theme;
+    try {
+      theme = findTheme(themeName, isDark);
+    } catch {
+      themeName = AUTO; // the saved theme is gone: a btop theme that was removed
+      theme = findTheme(AUTO, isDark);
+    }
+    const view = new View(model, undefined, {
+      theme,
+      themeName,
+      colorDepth: terminalColorDepth(),
+      terminalIsDark: isDark,
+      saveTheme: saveThemeName,
+    });
     setLogWindow(view.logWindow);
     if (!result.ok) {
       view.showConnectionRecovery(result.failure);

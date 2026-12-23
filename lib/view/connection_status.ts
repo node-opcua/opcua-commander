@@ -9,9 +9,9 @@
  */
 import type { ConnectionState } from "../model/model.js";
 
-const GREEN = "{green-fg}";
-const ORANGE = "{#ff9900-fg}";
-const RED = "{red-fg}";
+const GREEN = "{ok-fg}";
+const ORANGE = "{alert-fg}";
+const RED = "{error-fg}";
 
 /** 75 → "1m15s" */
 export function shortDuration(ms: number): string {
@@ -27,7 +27,7 @@ export function connectionStatusTags(state: ConnectionState, now = new Date()): 
   const elapsed = shortDuration(now.getTime() - state.since.getTime());
   switch (state.kind) {
     case "connected":
-      return `${GREEN}●{/} {gray-fg}connected{/gray-fg}`;
+      return `${GREEN}●{/} {muted-fg}connected{/muted-fg}`;
     case "connecting":
       return `${ORANGE}●{/} ${ORANGE}connecting…{/}`;
     case "no-keepalive":

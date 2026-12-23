@@ -1,8 +1,8 @@
-import chalk from "chalk";
 import { assert, NodeId, sameNodeId, NodeClass } from "node-opcua-client";
 import blessed, { Widgets } from "blessed";
 import { TreeItem } from "./tree_item.js";
 import { colorNamespace } from "../view/namespace_colors.js";
+import { paint } from "../theme/roles.js";
 
 // some unicode icon characters ►▼◊◌○●□▪▫֎☺◘♦
 
@@ -27,11 +27,11 @@ function toContent(node: any, isLastChild: boolean, parent: any, showNamespace: 
 
     const hasChildren = node.children && node.children.length > 0;
     //    [+]
-    const c = node.expanded ? (hasChildren ? chalk.green("▼") : "─") : "►";
+    const c = node.expanded ? (hasChildren ? paint("ok", "▼") : "─") : "►";
     
     let typeName = "";
     if (node.typeDefinitionName) {
-        typeName = chalk.grey(" [" + node.typeDefinitionName + "]");
+        typeName = paint("muted", " [" + node.typeDefinitionName + "]");
     }
 
     const ns = node.nodeId ? node.nodeId.namespace : 0;
@@ -65,21 +65,22 @@ export class Tree extends (blessed as any).list {
         const scrollbar = {
             ch: " ",
             track: {
-                bg: "cyan"
+                bg: "track"
             },
             style: {
-                inverse: true
+                bg: "thumb"
             }
         };
 
         const style = {
             item: {
                 hover: {
-                    bg: "blue"
+                    bg: "selection"
                 }
             },
             selected: {
-                bg: "blue",
+                bg: "selection",
+                fg: "selectionText",
                 bold: true
             }
         };
