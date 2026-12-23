@@ -23,6 +23,7 @@ const {
   magenta, bgCyanBright, cyan, bgGreenBright, bgWhiteBright, yellowBright, green, magentaBright, red, gray
 } = chalk;
 import {
+  AccessLevelFlag,
   accessLevelFlagToString,
   AttributeIds,
   browseAll,
@@ -54,7 +55,6 @@ import {
   UserTokenType,
   Variant,
   VariantArrayType,
-  WriteValue,
 } from "node-opcua-client";
 import { OPCUACertificateManager } from "node-opcua-certificate-manager";
 import { StatusCodes } from "node-opcua-status-code";
@@ -63,6 +63,15 @@ import { getStandardDataTypeFactory } from "node-opcua-factory";
 
 import { extractBrowsePath } from "../utils/extract_browse_path.js";
 import { TreeItem } from "../widget/tree_item.js";
+import { DataTypes, TypeInfo } from "./data_types.js";
+import {
+  DEFAULT_MONITORING_SETTINGS,
+  ModifyMonitoringResult,
+  MonitoredItemDetails,
+  MonitoringSettings,
+  refusedReason,
+  toMonitoringParameters,
+} from "./monitoring_settings.js";
 import { EngineeringInfo, formatRangeCell, formatScalar, formatValueCell, withUnit } from "./value_format.js";
 
 const HAS_PROPERTY = resolveNodeId("HasProperty");
@@ -90,6 +99,20 @@ const data = {
   transactionCount: 0,
 };
 
+/** a Variable about to be written */
+export interface WritableVariable {
+  nodeId: NodeId;
+  name: string;
+  type: TypeInfo;
+  valueRank: number;
+  arrayDimensions?: ArrayLike<number> | null;
+  /** AccessLevel and UserAccessLevel have CurrentWrite */
+  writable: boolean;
+  userWritable: boolean;
+  variant: Variant | null;
+  statusCode: StatusCode;
+}
+
 export interface MethodArgumentInfo {
   name: string;
   description: string;
@@ -99,6 +122,8 @@ export interface MethodArgumentInfo {
   /** the built-in type the value is encoded with */
   dataType: DataType;
   valueRank: number;
+  /** a structure or a value of any type, that needs more than a text field */
+  type?: TypeInfo;
   /** for an enumeration: value → name */
   enumValues?: Map<number, string>;
 }
@@ -323,9 +348,12 @@ export class Model extends EventEmitter {
   public connectionState: ConnectionState = { kind: "disconnected", attempts: 0, since: new Date() };
   /** monitored nodes to create again once a reconnection succeeds */
   private nodesToRestore: any[] = [];
+  /** the value changes received since the subscription was created */
+  public changeCount = 0;
   private clientAlarms: ClientAlarmList = new ClientAlarmList();
   private enumDefinitionCache: Map<string, Map<number, string> | null> = new Map();
   private typeNameCache: Map<string, string> = new Map();
+  private dataTypesOf?: { session: ClientSession; types: DataTypes };
   private multiStateCache: Map<string, string[]> = new Map();
   private euPropertiesCache: Map<string, EUProperties> = new Map();
 
@@ -473,6 +501,7 @@ export class Model extends EventEmitter {
     };
     try {
       this.subscription = await this.session.createSubscription2(parameters);
+      this.changeCount = 0;
       console.log("subscription created");
     } catch (err) {
       console.log("Cannot create subscription");
@@ -676,6 +705,75 @@ export class Model extends EventEmitter {
     return this.monitoredItemsListData;
   }
 
+  /** the monitored nodes, in the order of the Monitored Items list */
+  public monitoredList(): any[] {
+    return this.monitoredItemsListData.map((row) => this.monitoredNodes.get(row[1])).filter(Boolean);
+  }
+
+  /** the publishing interval the server gave to the subscription, in ms */
+  public get publishingInterval(): number | undefined {
+    return this.subscription?.publishingInterval;
+  }
+
+  /** the parameters of a monitored item: what was asked, and what the server uses */
+  public monitoredItemDetails(nodeId: string): MonitoredItemDetails | undefined {
+    const node = this.monitoredNodes.get(nodeId);
+    const item: ClientMonitoredItem | undefined = node?.monitoredItem;
+    if (!item) return undefined;
+    return {
+      name: String(node.displayName ?? node.browseName ?? nodeId),
+      nodeId,
+      unit: node.eu?.unit,
+      settings: { ...DEFAULT_MONITORING_SETTINGS, ...node.monitoring },
+      revised: { samplingInterval: item.monitoringParameters.samplingInterval, queueSize: item.monitoringParameters.queueSize },
+      monitoredItemId: item.monitoredItemId,
+      subscriptionId: this.subscription?.subscriptionId,
+      publishingInterval: this.publishingInterval,
+    };
+  }
+
+  /** the fastest sampling the server promises for a variable, in ms; undefined when it does not say */
+  public async readMinimumSamplingInterval(nodeId: string): Promise<number | undefined> {
+    const dataValue = await this.session?.read({ nodeId, attributeId: AttributeIds.MinimumSamplingInterval }).catch(() => undefined);
+    const value = dataValue?.statusCode.isGood() ? dataValue.value?.value : undefined;
+    return typeof value === "number" && value >= 0 ? value : undefined;
+  }
+
+  /**
+   * Change the parameters of a monitored item in place (ModifyMonitoredItems,
+   * then SetMonitoringMode when the mode changes). They are kept when the item
+   * is created again on another session.
+   */
+  public async modifyMonitoredItem(nodeId: string, settings: MonitoringSettings): Promise<ModifyMonitoringResult> {
+    const node = this.monitoredNodes.get(nodeId);
+    const item: ClientMonitoredItem | undefined = node?.monitoredItem;
+    if (!item || !this.session) return { ok: false, reason: "this node is not monitored any more" };
+    const previous: MonitoringSettings = { ...DEFAULT_MONITORING_SETTINGS, ...node.monitoring };
+    try {
+      const parameters = toMonitoringParameters(settings, !!item.monitoringParameters.filter);
+      const result = await item.modify(parameters);
+      if (result.statusCode.isNotGood()) throw new Error(result.statusCode.name);
+      // modify() leaves the parameters of the client's item as they were: they are the ones used after a lost connection
+      const used = item.monitoringParameters;
+      used.samplingInterval = result.revisedSamplingInterval;
+      used.queueSize = result.revisedQueueSize;
+      used.discardOldest = settings.discardOldest;
+      used.filter = (parameters.filter as any) ?? null;
+      node.monitoring = { ...settings, monitoringMode: previous.monitoringMode };
+
+      if (settings.monitoringMode !== previous.monitoringMode) {
+        const status = (await item.setMonitoringMode(settings.monitoringMode)) as StatusCode | undefined;
+        if (status && status.isNotGood()) throw new Error(status.name);
+        node.monitoring.monitoringMode = settings.monitoringMode;
+      }
+    } catch (err) {
+      return { ok: false, reason: refusedReason((err as Error).message) };
+    } finally {
+      this.emit("monitoredItemListUpdated", this.monitoredItemsListData);
+    }
+    return { ok: true, details: this.monitoredItemDetails(nodeId)! };
+  }
+
   /** the NodeId of the n-th row of the Monitored Items list */
   public monitoredNodeIdAt(index: number): string | undefined {
     return this.monitoredItemsListData[index]?.[1];
@@ -734,124 +832,57 @@ export class Model extends EventEmitter {
     await this.client?.disconnect();
   }
 
-  public request_write_item(treeItem: any) {
-    if (!this.subscription) return;
-    const node = treeItem.node;
-    return treeItem;
+  /** The DataTypes of the server this session is connected to. */
+  public get dataTypes(): DataTypes {
+    if (!this.session) throw new Error("not connected");
+    if (this.dataTypesOf?.session !== this.session) {
+      this.dataTypesOf = { session: this.session, types: new DataTypes(this.session, (id) => this.getEnumerationMap(id)) };
+    }
+    return this.dataTypesOf.types;
   }
 
-  public async writeNode(node: { nodeId: NodeId }, data: any) {
-    if (!this.session) return StatusCodes.BadSessionIdInvalid;
-    const dataTypeIdDataValue = await this.session.read({ nodeId: node.nodeId, attributeId: AttributeIds.DataType });
-    const arrayDimensionDataValue = await this.session.read({ nodeId: node.nodeId, attributeId: AttributeIds.ArrayDimensions });
-    const valueRankDataValue = await this.session.read({ nodeId: node.nodeId, attributeId: AttributeIds.ValueRank });
-
-    const dataTypeId = dataTypeIdDataValue.value?.value as NodeId;
-    if (!dataTypeId) return StatusCodes.BadDataTypeIdUnknown;
-    const dataType = await findBasicDataType(this.session as any, dataTypeId);
-
-    const arrayDimension = arrayDimensionDataValue.value?.value as null | number[];
-    const valueRank = valueRankDataValue.value?.value as number;
-
-    const coerceBoolean = (data: any) => {
-      return data === "true" || data === "1" || data === true;
-    };
-    const coerceNumber = (data: any) => {
-      return parseInt(data, 10);
-    };
-    const coerceNumberR = (data: any) => {
-      return parseFloat(data);
-    };
-
-    const coerceNoop = (data: any) => data;
-
-    const coerceFunc = (dataType: DataType) => {
-      switch (dataType) {
-        case DataType.Boolean:
-          return coerceBoolean;
-        case DataType.Int16:
-        case DataType.Int32:
-        case DataType.Int64:
-        case DataType.UInt16:
-        case DataType.UInt32:
-        case DataType.UInt64:
-          return coerceNumber;
-        case DataType.Double:
-        case DataType.Float:
-          return coerceNumberR;
-        default:
-          return coerceNoop;
-      }
-    };
-
-
-    if (dataType) {
-      try {
-        const arrayType =
-          valueRank === -1 ? VariantArrayType.Scalar : valueRank === 1 ? VariantArrayType.Array : VariantArrayType.Matrix;
-        const dimensions = arrayType === VariantArrayType.Matrix ? arrayDimension : undefined;
-
-        function coerceStringToDataType(data: any) {
-          const c = coerceFunc(dataType);
-          if (arrayType === VariantArrayType.Scalar) {
-            return c(data);
-          } else {
-            return data.map((d: any) => c(d));
-          }
-        }
-        const value = new Variant({
-          dataType,
-          arrayType,
-          dimensions,
-          value: coerceStringToDataType(data),
-        });
-        const writeValue = new WriteValue({
-          nodeId: node.nodeId,
-          attributeId: AttributeIds.Value,
-          value: {
-            value,
-          },
-        });
-        let statusCode = await this.session.write(writeValue);
-        console.log("writing    ", writeValue.toString());
-        console.log("statusCode ", statusCode.toString());
-        this.emit("nodeChanged", node.nodeId);
-        return statusCode;
-      } catch (err) {
-        return StatusCodes.BadInternalError;
-      }
+  /** What the write dialog needs about a Variable: its type, its rights and its value. */
+  public async readForWriting(nodeId: NodeId): Promise<WritableVariable> {
+    if (!this.session) throw new Error("not connected");
+    const [value, dataType, valueRank, arrayDimensions, accessLevel, userAccessLevel, displayName] = await this.session.read(
+      [
+        AttributeIds.Value,
+        AttributeIds.DataType,
+        AttributeIds.ValueRank,
+        AttributeIds.ArrayDimensions,
+        AttributeIds.AccessLevel,
+        AttributeIds.UserAccessLevel,
+        AttributeIds.DisplayName,
+      ].map((attributeId) => ({ nodeId, attributeId }))
+    );
+    if (!(dataType.value?.value instanceof NodeId)) {
+      throw new Error(`the server does not give the DataType of ${nodeId.toString()} (${dataType.statusCode.name})`);
     }
+    const writable = (level: DataValue) => level.value?.value === undefined || level.value.value === null || (level.value.value & AccessLevelFlag.CurrentWrite) !== 0;
+    return {
+      nodeId,
+      name: displayName.value?.value?.text ?? nodeId.toString(),
+      type: await this.dataTypes.describe(dataType.value.value),
+      valueRank: valueRank.value?.value ?? -1,
+      arrayDimensions: arrayDimensions.value?.value,
+      writable: writable(accessLevel),
+      userWritable: writable(userAccessLevel),
+      variant: value.value,
+      statusCode: value.statusCode,
+    };
+  }
 
-    return false;
+  /** Write the Value attribute, whole. */
+  public async writeValue(nodeId: NodeId, value: Variant): Promise<StatusCode> {
+    if (!this.session) throw new Error("not connected");
+    const statusCode = await this.session.write({ nodeId, attributeId: AttributeIds.Value, value: { value } });
+    this.emit("nodeChanged", nodeId);
+    return statusCode;
   }
 
   public async extractBrowsePath(nodeId: NodeId): Promise<string> {
     return await extractBrowsePath(this.session!, nodeId);
   }
-  public async readNode(node: any) {
-    return await this.session!.read(node);
-  }
-  public async readNodeValue(node: any) {
-    if (!this.session) {
-      return null;
-    }
-
-    const dataValues = await this.readNode(node);
-    if (dataValues.statusCode == StatusCodes.Good) {
-      if (dataValues.value?.value) {
-        switch (dataValues.value.arrayType) {
-          case VariantArrayType.Scalar:
-            return "" + dataValues.value.value;
-          case VariantArrayType.Array:
-            return (dataValues.value.value as any[]).join(",");
-          default:
-            return "";
-        }
-      }
-    }
-    return null;
-  }
-
   public async monitor_item(treeItem: TreeItem) {
     if (!this.subscription || !this.session) return;
     const node = treeItem.node;
@@ -879,19 +910,16 @@ export class Model extends EventEmitter {
       node.eu = await this.getEngineeringInfo(node.nodeId).catch(() => ({}));
     }
 
+    const monitoring: MonitoringSettings = { ...DEFAULT_MONITORING_SETTINGS, ...node.monitoring };
     this.subscription.monitor(
       {
         nodeId: node.nodeId,
         attributeId: AttributeIds.Value,
         //, dataEncoding: { namespaceIndex: 0, name:null }
       },
-      {
-        samplingInterval: 1000,
-        discardOldest: true,
-        queueSize: 100,
-      },
+      toMonitoringParameters(monitoring),
       TimestampsToReturn.Both,
-      MonitoringMode.Reporting,
+      monitoring.monitoringMode,
       (err: Error | null, monitoredItem?: ClientMonitoredItem) => {
         if (err || !monitoredItem) {
           this.monitoredNodes.delete(key);
@@ -900,6 +928,8 @@ export class Model extends EventEmitter {
         }
 
         node.monitoredItem = monitoredItem;
+        node.monitoring = monitoring;
+        node.lastDataValue = undefined;
 
         const monitoredItemData = [node.displayName, node.nodeId.toString(), "…", formatRangeCell(null, node.eu)];
 
@@ -910,6 +940,7 @@ export class Model extends EventEmitter {
 
         monitoredItem.on("changed", async (dataValue: DataValue) => {
           node.lastDataValue = dataValue;
+          this.changeCount++;
           // binary and long values are summarised: raw bytes would garble the terminal
           console.log(" value ", node.displayName ?? node.browseName, node.nodeId.toString(), " changed to ", green(formatValueCell(dataValue.value, 100)));
 
@@ -918,12 +949,15 @@ export class Model extends EventEmitter {
              enumStr = await this.getEnumerationMaybe(node.dataTypeNodeId, dataValue.value.value);
           }
 
+          const value = withUnit(formatValueCell(dataValue.value, MONITORED_VALUE_WIDTH), node.eu);
+          // a bad status comes without a value most of the time; an uncertain one with its last value
+          node.valueText = enumStr || (dataValue.value && dataValue.value.dataType !== DataType.Null ? value : "—");
           if (!dataValue.statusCode.isGood() && !dataValue.statusCode.isGoodish()) {
             node.valueAsString = dataValue.statusCode.name;
           } else if (enumStr) {
             node.valueAsString = enumStr;
           } else {
-            node.valueAsString = withUnit(formatValueCell(dataValue.value, MONITORED_VALUE_WIDTH), node.eu);
+            node.valueAsString = value;
           }
           monitoredItemData[2] = node.valueAsString;
           monitoredItemData[3] = formatRangeCell(dataValue.value, node.eu);
@@ -951,6 +985,7 @@ export class Model extends EventEmitter {
     }
     const monitoredItem: ClientMonitoredItem | undefined = node.monitoredItem;
     node.monitoredItem = null;
+    node.monitoring = undefined; // monitored again later, it starts from the defaults
     this.emit("monitoredItemListUpdated", this.monitoredItemsListData);
     monitoredItem?.terminate().catch(() => undefined);
     return true;
@@ -1253,6 +1288,7 @@ export class Model extends EventEmitter {
             dataTypeName: await this.getBrowseNameMaybe(dataTypeId),
             dataType,
             valueRank: arg.valueRank,
+            type: await this.dataTypes.describe(dataTypeId).catch(() => undefined),
             enumValues: enumValues && enumValues.size ? enumValues : undefined,
           };
         })

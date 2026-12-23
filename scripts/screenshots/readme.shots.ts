@@ -77,7 +77,7 @@ it("takes the README screenshots", async () => {
   setLogWindow(view.logWindow);
 
   const press = (name: string, ch: string | undefined = name.length === 1 ? name : undefined) =>
-    screen.program.emit("keypress", ch, { name, full: name, sequence: ch ?? name, ctrl: false, meta: false, shift: false });
+    screen.program.emit("keypress", ch, { name, full: name, sequence: ch ?? name, ctrl: name.startsWith("C-"), meta: false, shift: false });
   // a real Enter: blessed emits "return" then "enter"
   const enter = () => screen.program.input.emit("keypress", "\r", { name: "return", sequence: "\r", ctrl: false, meta: false, shift: false });
   const type = (text: string) => {
@@ -187,7 +187,43 @@ it("takes the README screenshots", async () => {
       press("escape");
     }
 
-    // 7. the references, by ReferenceType
+    // 7. the settings of a monitored item: a deadband on the temperature
+    list.focus();
+    list.select((view as any)._monitoredShown.indexOf(demo.nodeIds.temperature) * 2); // two lines per item
+    press("p");
+    await waitFor("SamplingInterval");
+    type("250");
+    for (let i = 0; i < 5; i++) press("down");
+    press("right");
+    press("down");
+    type("0.5");
+    enter();
+    await waitFor("the server accepted");
+    await shot("monitoring", title);
+    press("escape");
+    await sleep(300);
+
+    // 8. write a structure: a union, an optional field, an array
+    await goTo(demo.nodeIds.lastScan, "LastScan");
+    press("w");
+    await waitFor("RfidSighting[]", 20000);
+    for (let i = 0; i < 3; i++) press("down");
+    type(" ");
+    enter();
+    type("Name");
+    enter();
+    type("Dock 4");
+    press("down");
+    press("right");
+    press("down");
+    press("right");
+    press("down");
+    press("down");
+    await shot("write", title);
+    press("escape");
+    await sleep(300);
+
+    // 9. the references, by ReferenceType
     await goTo(demo.nodeIds.boiler, "Boiler1");
     press("r");
     await waitFor("Type Definition");
@@ -195,7 +231,7 @@ it("takes the README screenshots", async () => {
     await shot("references", title);
     press("r");
 
-    // 8. the theme picker, on the other kind of theme
+    // 10. the theme picker, on the other kind of theme
     view.tree.focus();
     press("t");
     await waitFor("preview");

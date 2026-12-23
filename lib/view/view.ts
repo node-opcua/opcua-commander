@@ -3,13 +3,15 @@ import { format, callbackify } from "util";
 import chalk from "chalk";
 
 import { TreeItem } from "../widget/tree_item.js";
-import { ClientAlarm, ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNodeId, VariantArrayType } from "node-opcua-client";
+import { ClientAlarm, ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNodeId } from "node-opcua-client";
 import type { AlarmAction } from "../model/model.js";
 
 import { Tree } from "../widget/widget_tree.js";
 import { Model, NodeChild } from "../model/model.js";
 import { ALARM_HEADERS, alarmState, availableAlarmActions, updateAlarmBox } from "./alarm_box.js";
 import { TextPrompt } from "./text_prompt.js";
+import { LINES_PER_ITEM, monitoredLines, selectTwoLines, updateLines } from "./monitored_list.js";
+import { MonitoringDialog } from "./monitoring_dialog.js";
 import { groupReferences, landingLine, ReferenceGroup, ReferenceLines, referenceLines } from "./reference_groups.js";
 import { NamespaceTable } from "./namespace_table.js";
 import { ServerPanel } from "./server_panel.js";
@@ -17,11 +19,12 @@ import { openSwitchUser, SwitchUserMemory } from "./switch_user.js";
 import { w } from "../utils/utils.js";
 import { EndpointViewer } from "./endpoint_viewer.js";
 import { MethodCallDialog } from "./method_call_dialog.js";
+import { WriteDialog } from "./write_dialog.js";
 import { ConnectionRecovery } from "./connection_recovery.js";
 import { ValueInspector } from "./value_inspector.js";
 import { ChoicePrompt } from "./choice_prompt.js";
 import { offerMonitorChildren } from "./monitor_children.js";
-import { fitColumns, keepLabelAboveJunctions, updateListTableRows } from "../widget/listtable_update.js";
+import { keepLabelAboveJunctions } from "../widget/listtable_update.js";
 import { connectionStatusTags, statusIsTicking } from "./connection_status.js";
 
 const ALARM_LABEL = " {bold}{title-fg}Alarms - Conditions{/title-fg}{/bold} {muted-fg}[Enter] acknowledge / confirm / comment{/muted-fg} ";
@@ -97,6 +100,10 @@ export interface ViewOptions {
 
 export class View {
   private monitoredItemsList: any;
+  private monitoredItemsHeader!: blessed.Widgets.TextElement;
+  /** the NodeIds of the items the list shows, and the one under the cursor */
+  private _monitoredShown: string[] = [];
+  private _monitoredSelection?: string;
 
   public screen!: blessed.Widgets.Screen;
   public area1!: blessed.Widgets.BoxElement;
@@ -107,8 +114,6 @@ export class View {
   public attributeListNodeId?: NodeId;
   public logWindow!: blessed.Widgets.ListElement;
   public tree!: Tree;
-  public writeForm!: blessed.Widgets.BoxElement;
-  public valuesToWriteElement!: blessed.Widgets.TextboxElement;
   public filterForm!: blessed.Widgets.BoxElement;
   public filterInputElement!: blessed.Widgets.TextboxElement;
   public referenceList!: blessed.Widgets.ListElement;
@@ -129,7 +134,9 @@ export class View {
   public model: Model;
   private endpointViewer!: EndpointViewer;
   private methodDialog!: MethodCallDialog;
+  private writeDialog!: WriteDialog;
   private valueInspector!: ValueInspector;
+  private monitoringDialog!: MonitoringDialog;
   private choicePrompt!: ChoicePrompt;
   private textPrompt!: TextPrompt;
   private themePicker!: ThemePicker;
@@ -179,7 +186,6 @@ export class View {
     this.attributeList = this.install_attributeList();
     this.referenceList = this.install_referenceList();
     this.install_monitoredItemsWindow();
-    this.install_writeFormWindow();
     this.tree = this.install_address_space_explorer();
     this.install_filterFormWindow();
     this.logWindow = this.install_logWindow();
@@ -189,7 +195,9 @@ export class View {
       onSwitchFailed: (failure) => this.showConnectionRecovery(failure),
     });
     this.methodDialog = new MethodCallDialog(this.screen, this.model);
+    this.writeDialog = new WriteDialog(this.screen, this.model);
     this.valueInspector = new ValueInspector(this.screen, this.model);
+    this.monitoringDialog = new MonitoringDialog(this.screen, this.model);
     this.choicePrompt = new ChoicePrompt(this.screen);
     this.textPrompt = new TextPrompt(this.screen);
     this.themePicker = new ThemePicker(this.screen, {
@@ -243,146 +251,6 @@ export class View {
 
     // Render the screen.
     this.screen.render();
-  }
-
-  install_writeFormWindow() {
-    this.writeForm = blessed.box({
-      parent: this.area1,
-      tags: true,
-      top: "50%",
-      left: w2 + "+1",
-      width: "60%-1",
-      height: "50%",
-      keys: true,
-      mouse: true,
-      label: " {bold}{title-fg}Write item{/title-fg}{/bold} ",
-      border: "line",
-      scrollbar: scrollbar,
-      noCellBorders: true,
-      style: panelStyle(),
-      align: "left",
-      hidden: true,
-    });
-
-    {
-      const form = blessed.form({
-        parent: this.writeForm,
-        width: "100%-2",
-        height: "100%-2",
-        top: 1,
-        left: 1,
-        keys: true,
-      });
-
-      blessed.text({
-        parent: form,
-        top: 0,
-        left: 0,
-        content: "VALUES (Comma separated for array):",
-      });
-
-      this.valuesToWriteElement = blessed.textbox({
-        parent: form,
-        name: "valuesToWrite",
-        top: 1,
-        left: 0,
-        height: "100%-2",
-        inputOnFocus: true,
-        mouse: false,
-        vi: false,
-        keys: false,
-        content: "",
-        border: {
-          type: "line",
-        },
-      });
-
-      const padding = {
-        top: 0,
-        right: 2,
-        bottom: 0,
-        left: 2,
-      };
-      const buttonTop = "100%-1";
-      var submit = blessed.button({
-        parent: form,
-        name: "submit",
-        content: "Submit",
-        top: buttonTop,
-        left: 0,
-        shrink: true,
-        mouse: true,
-        padding,
-        style: {
-          bold: true,
-          fg: "selectionText",
-          bg: "ok",
-          focus: {
-            inverse: true,
-          },
-        },
-      });
-      submit.on("press", function () {
-        form.submit();
-      });
-
-      var closeForm = blessed.button({
-        parent: form,
-        name: "close",
-        content: "close",
-        top: buttonTop,
-        right: 0,
-        shrink: true,
-        mouse: true,
-        padding,
-        style: {
-          bold: true,
-          fg: "selectionText",
-          bg: "error",
-          focus: {
-            inverse: true,
-          },
-        },
-      });
-      closeForm.on("press", () => {
-        this.writeForm.hide();
-        this.screen.render();
-      });
-
-      const writeResultMsg = blessed.text({
-        parent: form,
-        top: submit.top,
-        left: "center",
-        content: "",
-      });
-
-      form.on("submit", async (data: any) => {
-        const treeItem = this.tree.getSelectedItem();
-        if (treeItem.node) {
-          // check if it is an array
-          const dataValues = await this.model.readNode(treeItem.node);
-          let valuesToWrite = data.valuesToWrite;
-
-          if (dataValues && dataValues.value) {
-            if (dataValues.value.arrayType == VariantArrayType.Array) {
-              // since it is an array I will split by comma
-              valuesToWrite = valuesToWrite.split(",");
-            }
-          }
-
-          // send data to opc
-          const res = await this.model.writeNode(treeItem.node, valuesToWrite);
-          if (res.valueOf() == 0) {
-            writeResultMsg.setContent("Write successful");
-          } else {
-            writeResultMsg.setContent("Write error");
-          }
-          this.screen.render();
-        }
-      });
-    }
-
-    this.area1.append(this.writeForm);
   }
 
   private matchNode(node: any, query: string): boolean {
@@ -450,7 +318,7 @@ export class View {
  {bold}{title-fg}Global Shortcuts{/title-fg}{/bold}
    {bold}Tab{/bold}       : Cycle Focus Forward
    {bold}Shift-Tab{/bold} : Cycle Focus Backward
-   {bold}w{/bold}         : Write Value
+   {bold}w{/bold}         : Write Value (structures and arrays too)
    {bold}k{/bold}         : Call Method
    {bold}s{/bold}         : Server view: ServerStatus, sessions, subscriptions, limits
                  (Enter opens ▸, Backspace back, g go to, d dock / popup)
@@ -481,6 +349,7 @@ export class View {
 
  {bold}{title-fg}Monitored Items{/title-fg}{/bold}
    {bold}Enter{/bold}     : Inspect Value (hex / text / base64 for ByteString)
+   {bold}p{/bold}         : Show and Change its Settings (sampling, queue, deadband, mode)
    {bold}u{/bold}         : Unmonitor Selected Item
 
  {bold}{title-fg}Endpoint Viewer{/title-fg}{/bold}
@@ -699,32 +568,40 @@ export class View {
   }
 
   install_monitoredItemsWindow() {
-    this.monitoredItemsList = blessed.listtable({
+    this.monitoredItemsList = blessed.list({
       parent: this.area1,
       tags: true,
       top: "50%",
       left: w2 + "+1",
       width: "60%-1",
       height: "50%",
+      padding: { top: 1, left: 0, right: 0, bottom: 0 }, // the names of the columns
       keys: true,
       label: " {bold}{title-fg}Monitored Items{/title-fg}{/bold} ",
       border: "line",
       scrollbar: scrollbar,
-      noCellBorders: true,
-      // a listtable takes the selected row's style from style.cell.selected (style.selected is ignored)
-      style: {
-        ...panelStyle(),
-        header: { fg: "title", bold: true },
-        cell: { selected: { ...SELECTED_UNFOCUSED } },
-      },
+      invertSelected: false, // the colours of the status and the gauge stay on the selected item
+      style: { ...panelStyle(), item: {}, selected: { ...SELECTED_UNFOCUSED } },
       align: "left",
     });
     this.area1.append(this.monitoredItemsList);
-    // the selected row stands out while the list has the keyboard, and stays visible (dimmer) when it has not
+    selectTwoLines(this.monitoredItemsList);
+    this.monitoredItemsHeader = blessed.text({
+      parent: this.area1,
+      top: "50%+1",
+      left: w2 + "+2",
+      width: "60%-3",
+      height: 1,
+      tags: true,
+    });
+    // the selected item stands out while the list has the keyboard, and stays visible (dimmer) when it has not
     const selectedStyle = (this.monitoredItemsList as any).style.selected;
     this.monitoredItemsList.on("focus", () => Object.assign(selectedStyle, SELECTED_FOCUSED));
     this.monitoredItemsList.on("blur", () => Object.assign(selectedStyle, SELECTED_UNFOCUSED));
-    // blessed lays the table out again on resize: fit the columns to the new width
+    // fit the columns to the new width
+    this.monitoredItemsList.on("select item", (_item: any, line: number) => {
+      this._monitoredSelection = this._monitoredShown[Math.floor(line / LINES_PER_ITEM)] ?? this._monitoredSelection;
+    });
     this.monitoredItemsList.on("resize", () => this._scheduleMonitoredRefresh(0));
 
     this.monitoredItemsHelp = blessed.text({
@@ -734,7 +611,7 @@ export class View {
       width: "60%-3",
       height: 1,
       tags: true,
-      content: " {key-fg}Actions:{/key-fg} [Enter] inspect value  [u] Unmonitor",
+      content: " {key-fg}Actions:{/key-fg} [Enter] inspect value  [p] settings  [u] Unmonitor",
       hidden: true,
     });
     this.area1.append(this.monitoredItemsHelp);
@@ -748,21 +625,18 @@ export class View {
       this.screen.render();
     });
 
+    const selectedNode = () => this.model.monitoredList()[Math.floor(((this.monitoredItemsList as any).selected ?? 0) / LINES_PER_ITEM)];
     this.monitoredItemsList.key(["enter"], () => {
-      // open the full value of the selected row (row 0 is the header)
-      const node = this.model.monitoredNodeAt(((this.monitoredItemsList as any).selected ?? 1) - 1);
-      if (node) {
-        this.valueInspector.open(node);
-      }
+      const node = selectedNode();
+      if (node) this.valueInspector.open(node);
     });
-
+    this.monitoredItemsList.key(["p"], () => {
+      const node = selectedNode();
+      if (node) this.monitoringDialog.open(node.nodeId.toString());
+    });
     this.monitoredItemsList.key(["u"], () => {
-      // unmonitor the row selected in the list (row 0 is the header)
-      const index = ((this.monitoredItemsList as any).selected ?? 1) - 1;
-      const nodeId = this.model.monitoredNodeIdAt(index);
-      if (nodeId) {
-        this.model.unmonitorNodeId(nodeId);
-      }
+      const node = selectedNode();
+      if (node) this.model.unmonitorNodeId(node.nodeId.toString());
     });
 
     // items added or removed: soon; values changed: a few times per second at most
@@ -792,20 +666,17 @@ export class View {
   private _refreshMonitoredList() {
     const list = this.monitoredItemsList as any;
     if (!list || list.detached) return;
-    const selectedNodeId = this.model.monitoredNodeIdAt((list.selected ?? 1) - 1);
-    const data = this.model.monitoredRows();
-    const rows = fitColumns(
-      [["Name", "NodeId", "Value", "Range"], ...data.map((row) => row.map((cell) => String(cell)))],
-      (list.width as number) || 80,
-      [12, 12, 16]
-    ).map((row) =>
-      row.map((cell, column) => {
-        const text = blessed.escape(cell); // braces in a name or a value must stay text
-        return column === 3 ? text.replace(/[\u2588-\u258f]+/, "{accent-fg}$&{/accent-fg}") : text; // the gauge of the range
-      })
-    );
-    const index = selectedNodeId ? data.findIndex((row) => row[1] === selectedNodeId) : -1;
-    updateListTableRows(list, rows, index >= 0 ? index : undefined);
+    const nodes = this.model.monitoredList();
+    const { header, lines } = monitoredLines(nodes, Math.max(20, (Number(list.width) || 80) - 4));
+    this.monitoredItemsHeader.setContent(nodes.length ? " " + header : " {muted-fg}[m] on a variable or an object of the tree monitors it{/muted-fg}");
+    const interval = this.model.publishingInterval;
+    const about = [`${nodes.length}`, interval === undefined ? "" : `${interval} ms`, `${this.model.changeCount} changes`].filter(Boolean).join(" · ");
+    list.setLabel(` {bold}{title-fg}Monitored Items{/title-fg}{/bold} ${nodes.length ? `{muted-fg}${about}{/muted-fg} ` : ""}`);
+    // the cursor stays on its item when others come and go
+    const index = this._monitoredSelection ? nodes.findIndex((n) => n.nodeId.toString() === this._monitoredSelection) : -1;
+    updateLines(list, lines.map((line) => " " + line), index >= 0 ? index : undefined);
+    this._monitoredShown = nodes.map((n) => n.nodeId.toString());
+    this._monitoredSelection = this._monitoredShown[Math.floor((list.selected ?? 0) / LINES_PER_ITEM)];
     this.screen.render();
   }
 
@@ -939,7 +810,9 @@ export class View {
         if (
           this.endpointViewer?.isOpen ||
           this.methodDialog?.isOpen ||
+          this.writeDialog?.isOpen ||
           this.valueInspector?.isOpen ||
+          this.monitoringDialog?.isOpen ||
           this.choicePrompt?.isOpen ||
           this.textPrompt?.isOpen ||
           this.themePicker?.isOpen ||
@@ -955,7 +828,7 @@ export class View {
       Endpoints: {
         keys: ["e"],
         callback: () => {
-          if (this.screen.focused === this.filterInputElement || this.methodDialog.isOpen || this.valueInspector.isOpen || this.connectionRecovery.isOpen) {
+          if (this.screen.focused === this.filterInputElement || this.methodDialog.isOpen || this.writeDialog.isOpen || this.valueInspector.isOpen || this.connectionRecovery.isOpen) {
             return;
           }
           if (this.endpointViewer.isOpen) {
@@ -1468,23 +1341,13 @@ export class View {
     await this.model.monitor_item(treeItem);
   }
   private async _onWriteSelectedItem() {
-    this.writeForm.show();
-    const treeItem = this.tree.getSelectedItem();
-    if (treeItem.node) {
-      const treeItemToUse = this.model.request_write_item(treeItem);
-      if (treeItemToUse) {
-        const value = await this.model.readNodeValue(treeItem.node);
-        if (value) {
-          this.valuesToWriteElement.setValue(value);
-        } else {
-          this.valuesToWriteElement.setValue("");
-        }
-        this.screen.render();
-        this.valuesToWriteElement.focus();
-        this.screen.render();
-      }
+    const node = this.tree.getSelectedItem()?.node;
+    if (!node) return;
+    if (node.nodeClass !== NodeClass.Variable) {
+      console.log(chalk.yellow(" [w] writes a value: select a Variable in the tree first (" + node.nodeId.toString() + " is not one)"));
       return;
     }
+    await this.writeDialog.open(node.nodeId, node.displayName);
   }
 
   private _onUnmonitoredSelectedItem() {
