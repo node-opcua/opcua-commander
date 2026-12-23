@@ -201,7 +201,7 @@ export class DataTypes {
   }
 
   private async structure(id: NodeId): Promise<StructureType> {
-    // the types are read all together, once per session: read alone, a structure would lose its inherited fields
+    // the client reads a type when it is first needed (DataTypeExtractStrategy.Lazy)
     const manager = await this.session.extractNamespaceDataType();
     const constructor: any = await manager.getExtensionObjectConstructorFromDataTypeAsync(id);
     return structureType(constructor.schema, constructor);

@@ -202,6 +202,7 @@ export class EditableValue {
     return this.members[this.memberIndex];
   }
 
+  /** -1: no member */
   public setMember(index: number): void {
     if (index === this.memberIndex) return;
     this.memberIndex = index;
@@ -263,8 +264,6 @@ export class EditableValue {
         const result = parseScalar(this.text, this.spec);
         return result.ok ? undefined : result.error;
       }
-      case "union":
-        return this.memberIndex < 0 ? "choose a member" : undefined;
       case "unset":
         // a Variant may be empty; a structure must be one
         return isVariantType(this.declared) || (this.hasOriginal && !this.touched) ? undefined : "choose a type";
@@ -316,6 +315,7 @@ export class EditableValue {
       case "structure":
       case "union": {
         const type = this.type as StructureType;
+        // a union with no member has no child: its switch field is 0
         const fields = type.kind === "union" ? [type.fields[this.memberIndex]] : type.fields;
         const values: Record<string, unknown> = {};
         this.children.forEach((child, i) => {

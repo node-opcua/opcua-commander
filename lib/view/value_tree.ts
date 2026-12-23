@@ -207,9 +207,9 @@ export class ValueTree {
   private pickMember(node: EditableValue): void {
     this.picker = {
       title: `Member of ${node.name}`,
-      choices: node.members.map((name, i) => ({ name, pick: () => {
-        node.setMember(i);
-        this.select(node.children[0]);
+      choices: [...node.members, "(no member)"].map((name, i, all) => ({ name, pick: () => {
+        node.setMember(i === all.length - 1 ? -1 : i);
+        this.select(node.children[0] ?? node);
       } })),
       current: Math.max(0, node.members.indexOf(node.member ?? "")),
       filter: "",
@@ -420,7 +420,7 @@ export class ValueTree {
     let hint: string;
     if (!node.present) hint = "optional field, absent from the value";
     else if (node.shape === "scalar") hint = describeExpectedInput(node.spec);
-    else if (node.shape === "union") hint = `one of ${node.members.join(", ")}`;
+    else if (node.shape === "union") hint = `${node.member ? "" : "no member, or "}one of ${node.members.join(", ")}`;
     else if (node.shape === "array") hint = node.canResize ? "array: elements can be added and removed" : "matrix: its dimensions do not change here";
     else if (node.shape === "opaque") hint = "sent back as it was read";
     else hint = node.shape === "unset" ? "an abstract type: choose a concrete one" : "";

@@ -34,6 +34,7 @@ import {
   ClientSession,
   ClientSubscription,
   DataType,
+  DataTypeExtractStrategy,
   DataTypeIds,
   DataValue,
   ExpandedNodeId,
@@ -421,6 +422,9 @@ export class Model extends EventEmitter {
 
       clientName: "Opcua-Commander-" + os.hostname(),
       keepSessionAlive: true,
+
+      // a type is read when it is first needed: reading them all takes 10 seconds on a large server
+      dataTypeExtractStrategy: DataTypeExtractStrategy.Lazy,
     });
 
     (this.client as any).on("send_request", function () {

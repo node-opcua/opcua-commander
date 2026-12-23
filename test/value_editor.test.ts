@@ -157,8 +157,7 @@ describe("editing structures and arrays", () => {
       field(scanData, "Epc", "UId").text = "0x0102";
       const location = field(root, "Location");
       location.setPresent(true);
-      expect(root.firstError()?.path).toBe("Location"); // a union needs a member
-      expect(location.error).toBe("choose a member");
+      expect(location.summary).toBe("(no member)");
       location.setMember(3);
       field(location, "Name").text = "Gate";
       root = await writeBack("Rfid", root);
@@ -170,6 +169,34 @@ describe("editing structures and arrays", () => {
       field(root, "ScanData", "String").text = "back";
       root = await writeBack("Rfid", root);
       expect(field(root, "Location").present).toBe(false);
+      expect(field(root, "ScanData").preview()).toBe("String back");
+    });
+
+    it("writes a structure in a variable of type BaseDataType", async () => {
+      const root = await load("AnyScan");
+      field(root, "CodeType").text = "QR";
+      const after = await writeBack("AnyScan", root);
+      expect(after.typeLabel).toBe("RfidScanResult");
+      expect(field(after, "CodeType").text).toBe("QR");
+      expect(field(after, "ScanData").preview()).toBe("String ABC-1");
+    });
+
+    it("a union may have no member", async () => {
+      let root = await load("Rfid");
+      field(root, "Location").setPresent(true); // a new one
+      field(root, "ScanData").setMember(-1); // one that had a member
+      expect(root.firstError()).toBeUndefined();
+      root = await writeBack("Rfid", root);
+      for (const name of ["Location", "ScanData"]) {
+        expect(field(root, name).present, name).toBe(true);
+        expect(field(root, name).preview(), name).toBe("(no member)");
+      }
+      expect(field(root, "CodeType").text).toBe("Code");
+
+      field(root, "Location").setPresent(false);
+      field(root, "ScanData").setMember(1);
+      field(root, "ScanData", "String").text = "back";
+      root = await writeBack("Rfid", root);
       expect(field(root, "ScanData").preview()).toBe("String back");
     });
 
@@ -296,7 +323,6 @@ describe("editing structures and arrays", () => {
       const dialog = new WriteDialog(screen, model);
       const text = () => plain(dialog.lines(110, 34));
       try {
-        // node-opcua's server refuses to write a structure in a BaseDataType variable, but it is read and shown
         await dialog.open(id("AnyScan"), "LastScanData");
         expect(text()).toMatch(/DataType BaseDataType\s+ValueRank Scalar/);
         expect(text()).toMatch(/▾ Value\s+RfidScanResult ▾\s+5 fields, 1 absent/);
@@ -313,6 +339,7 @@ describe("editing structures and arrays", () => {
         key("enter"); // the next field
         key("enter"); // the member of the union
         expect(text()).toContain("Member of ScanData");
+        expect(text()).toContain("(no member)");
         type("byt");
         key("enter");
         expect(text()).toMatch(/▶\s+ByteString\s+ByteString/);
