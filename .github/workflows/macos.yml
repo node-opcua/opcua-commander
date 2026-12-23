@@ -33,7 +33,7 @@ jobs:
         run: node --version
 
       - name: Install deps
-        run: npm install
+        run: npm ci
 
       - name: Build
         run: npm run build

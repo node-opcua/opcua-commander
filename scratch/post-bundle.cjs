@@ -11,7 +11,9 @@ if (fs.existsSync(srcIndex)) {
   fs.renameSync(srcIndex, destBundle);
   console.log('Successfully renamed bin/index.cjs to bin/bundle.cjs');
 } else {
-  console.log('bin/index.cjs not found, skipping rename');
+  // going on would leave an old bundle.cjs in place, or none
+  console.error('bin/index.cjs not found: tsup did not write the bundle');
+  process.exit(1);
 }
 
 // 2. Copy node_modules/blessed/usr to bin/usr

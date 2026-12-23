@@ -20,11 +20,36 @@ on:
           - alpha
 
 permissions:
-  id-token: write # Required for OIDC token generation
   contents: read # Required for actions/checkout
 
 jobs:
+  # a tag that does not match package.json would publish another version than the one it names
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: The tag is the version of package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, and package.json says $version."
+            exit 1
+          fi
+
+  # nothing is published unless the tests of CI pass on the tagged commit
+  test:
+    needs: check-version
+    uses: ./.github/workflows/ci.yml
+
   publish:
+    needs: test
+    # the tests above run without the right to publish: only this job has it
+    permissions:
+      id-token: write # Required for OIDC token generation
+      contents: read
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
@@ -40,21 +65,13 @@ jobs:
         run: npm install -g npm@latest
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build
         run: npm run build
 
-      - name: Set up Git user
-        run: |
-          git config user.name "${{ github.actor }}"
-          git config user.email "${{ github.actor}}@users.noreply.github.com"
-
       - name: "Verify NPM registry connectivity"
         run: npm ping
-
-      - name: "Stash build artifacts before publish"
-        run: git stash
 
       - name: Publish to NPM
         run: |
@@ -64,6 +81,7 @@ jobs:
           NPM_CONFIG_PROVENANCE: true
 
   publish-snap:
+    needs: test
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
