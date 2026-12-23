@@ -70,7 +70,7 @@ describe("Monitored Items list with many items", () => {
     }
     expect(inPlace).toBeLessThan(recreate);
     screen.destroy();
-  });
+  }, 60_000); // only the comparison counts: a slow CI runner can need more than the default 5 s in all
 });
 
 describe("Info log", () => {
