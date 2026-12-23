@@ -3,9 +3,10 @@
  * fit the data type is an error with a message that says what was expected, not
  * a NaN or a silently truncated number.
  *
- * Used by the method call dialog for its input arguments.
+ * Used by the method call and write dialogs, and by the structure editor for each field.
  */
-import { DataType, NodeId, resolveNodeId, Variant, VariantArrayType } from "node-opcua-client";
+import { DataType, NodeId, resolveNodeId, StatusCode, StatusCodes, Variant, VariantArrayType } from "node-opcua-client";
+import { int64ToString } from "./value_format.js";
 
 export type ParseResult = { ok: true; variant: Variant } | { ok: false; error: string };
 
@@ -70,6 +71,9 @@ export function describeExpectedInput(spec: ValueSpec): string {
       case DataType.QualifiedName:
         what = "name or ns:name";
         break;
+      case DataType.StatusCode:
+        what = "StatusCode, e.g. Good or BadTimeout";
+        break;
       default:
         what = name;
     }
@@ -77,7 +81,8 @@ export function describeExpectedInput(spec: ValueSpec): string {
   return isArrayRank(spec.valueRank) ? `array of ${what}: [a, b, …]` : what;
 }
 
-function parseScalar(text: string, spec: ValueSpec): { ok: true; value: unknown } | { ok: false; error: string } {
+/** Parse one scalar; the value is what a Variant or a structure field of that type holds. */
+export function parseScalar(text: string, spec: ValueSpec): { ok: true; value: unknown } | { ok: false; error: string } {
   const t = text.trim();
   const name = DataType[spec.dataType] ?? `DataType ${spec.dataType}`;
 
@@ -132,7 +137,15 @@ function parseScalar(text: string, spec: ValueSpec): { ok: true; value: unknown 
       return { ok: true, value: n };
     }
     case DataType.String:
+    case DataType.XmlElement:
       return { ok: true, value: text };
+    case DataType.StatusCode: {
+      const wanted = t.toLowerCase();
+      const known = Object.values(StatusCodes as unknown as Record<string, unknown>).find(
+        (c): c is StatusCode => c instanceof StatusCode && (c.name.toLowerCase() === wanted || (/^0x[0-9a-f]+$/.test(wanted) && c.value === Number(wanted)))
+      );
+      return known ? { ok: true, value: known } : { ok: false, error: `"${t}" is not a StatusCode (e.g. Good, BadTimeout)` };
+    }
     case DataType.LocalizedText:
       return { ok: true, value: { text } };
     case DataType.QualifiedName: {
@@ -172,6 +185,54 @@ function parseScalar(text: string, spec: ValueSpec): { ok: true; value: unknown 
     }
     default:
       return { ok: false, error: `this dialog cannot build ${name} values yet` };
+  }
+}
+
+/** A scalar as the text that parseScalar reads back. */
+export function scalarText(value: any, spec: ValueSpec): string {
+  if (value === null || value === undefined) return "";
+  if (spec.enumValues?.size) return spec.enumValues.get(Number(value)) ?? String(value);
+  switch (spec.dataType) {
+    case DataType.Int64:
+      return int64ToString(value, true);
+    case DataType.UInt64:
+      return int64ToString(value, false);
+    case DataType.DateTime:
+      return value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString() : "";
+    case DataType.ByteString:
+      return Buffer.isBuffer(value) && value.length ? "0x" + value.toString("hex") : "";
+    case DataType.LocalizedText:
+      return value.text ?? "";
+    case DataType.QualifiedName:
+      return value.namespaceIndex ? `${value.namespaceIndex}:${value.name ?? ""}` : value.name ?? "";
+    case DataType.StatusCode:
+      return value.name ?? String(value);
+    default:
+      return String(value);
+  }
+}
+
+/** The text a new scalar starts from. */
+export function defaultScalarText(spec: ValueSpec): string {
+  if (spec.enumValues?.size) return [...spec.enumValues.values()][0];
+  if (INTEGER_RANGES[spec.dataType]) return "0";
+  switch (spec.dataType) {
+    case DataType.Boolean:
+      return "false";
+    case DataType.Float:
+    case DataType.Double:
+      return "0";
+    case DataType.DateTime:
+      return "now";
+    case DataType.StatusCode:
+      return "Good";
+    case DataType.NodeId:
+    case DataType.ExpandedNodeId:
+      return "i=0";
+    case DataType.Guid:
+      return "00000000-0000-0000-0000-000000000000";
+    default:
+      return "";
   }
 }
 

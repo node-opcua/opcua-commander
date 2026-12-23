@@ -4,6 +4,7 @@
  * publishes them. Enter goes to the namespace's metadata object in the tree.
  */
 import blessed from "blessed";
+import "../theme/roles.js";
 import { NodeId } from "node-opcua-client";
 import type { NamespaceInfo } from "../model/server_info.js";
 import { colorNamespace, sharesColorWith } from "./namespace_colors.js";
@@ -46,7 +47,7 @@ export function namespaceTableLines(namespaces: NamespaceInfo[], width: number):
     // a namespace past the end of the palette says which one has the same colour
     const marker = shared !== undefined ? ` ≡ns${shared}` : "";
     const uri = truncateMiddle(n.uri, uriWidth - marker.length);
-    const uriCell = blessed.escape(uri) + (marker ? `{gray-fg}${marker}{/gray-fg}` : "") + " ".repeat(Math.max(0, uriWidth - [...uri].length - marker.length));
+    const uriCell = blessed.escape(uri) + (marker ? `{muted-fg}${marker}{/muted-fg}` : "") + " ".repeat(Math.max(0, uriWidth - [...uri].length - marker.length));
     return (
       ` ${String(n.index).padStart(indexWidth)}  ${colorNamespace(n.index, label)}  ${uriCell}` +
       (wide ? `  ${pad(blessed.escape(truncateMiddle(version, versionWidth)), versionWidth)}  ${date}` : "")
@@ -87,8 +88,8 @@ export class NamespaceTable {
       height: "80%",
       border: "line",
       tags: true,
-      label: " {bold}{cyan-fg}Namespaces{/cyan-fg}{/bold} ",
-      style: { border: { fg: "cyan" }, bg: "black" },
+      label: " {bold}{title-fg}Namespaces{/title-fg}{/bold} ",
+      style: { border: { fg: "popup" } },
     });
     // the app's screen does not move children inside their parent's border (autoPadding: false): offset them by hand
     const header = blessed.box({ parent: this.container, top: 1, left: 1, right: 1, height: 1, tags: true });
@@ -99,7 +100,7 @@ export class NamespaceTable {
       right: 1,
       height: 1,
       tags: true,
-      content: " {yellow-fg}↑↓{/yellow-fg} select   {yellow-fg}Enter{/yellow-fg} go to its metadata in the tree   {yellow-fg}Esc{/yellow-fg} close",
+      content: " {key-fg}↑↓{/key-fg} select   {key-fg}Enter{/key-fg} go to its metadata in the tree   {key-fg}Esc{/key-fg} close",
     });
     this.list = blessed.list({
       parent: this.container,
@@ -111,8 +112,8 @@ export class NamespaceTable {
       keys: true,
       vi: true,
       mouse: true,
-      scrollbar: { ch: " ", track: { bg: "cyan" }, style: { inverse: true } } as any,
-      style: { selected: { bg: "blue", bold: true } } as any,
+      scrollbar: { ch: " ", track: { bg: "track" }, style: { bg: "thumb" } } as any,
+      style: { selected: { bg: "selection", fg: "selectionText", bold: true } } as any,
       items: ["  reading the namespace table…"],
     });
     void help;
@@ -132,7 +133,7 @@ export class NamespaceTable {
     try {
       this.namespaces = await this.readNamespaces();
     } catch (err) {
-      this.list?.setItems([`  {red-fg}cannot read the namespace table: ${blessed.escape((err as Error).message)}{/red-fg}`] as any);
+      this.list?.setItems([`  {error-fg}cannot read the namespace table: ${blessed.escape((err as Error).message)}{/error-fg}`] as any);
       this.screen.render();
       return;
     }
@@ -140,7 +141,7 @@ export class NamespaceTable {
     const width = ((this.list.width as number) || 80) - 1;
     const lines = namespaceTableLines(this.namespaces, width);
     header.setContent(lines.header);
-    this.container.setLabel(` {bold}{cyan-fg}Namespaces (${this.namespaces.length}){/cyan-fg}{/bold} `);
+    this.container.setLabel(` {bold}{title-fg}Namespaces (${this.namespaces.length}){/title-fg}{/bold} `);
     this.list.setItems(lines.rows as any);
     this.list.select(0);
     this.screen.render();

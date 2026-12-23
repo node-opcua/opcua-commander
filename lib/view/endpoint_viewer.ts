@@ -5,6 +5,7 @@
  * Enter switches the connection to the selected endpoint, in place.
  */
 import blessed from "blessed";
+import "../theme/roles.js";
 import { wrapTagged } from "./tagged_text.js";
 import { SecurityPolicy } from "node-opcua-client";
 import type { Model } from "../model/model.js";
@@ -29,13 +30,13 @@ export interface EndpointViewerCallbacks {
 }
 
 const FOOTER =
-  " {yellow-fg}↑/↓{/yellow-fg} select  {yellow-fg}Enter{/yellow-fg} switch to endpoint  {yellow-fg}l{/yellow-fg} log command  " +
-  "{yellow-fg}Tab{/yellow-fg} list/details  {yellow-fg}c{/yellow-fg} client certs  {yellow-fg}R{/yellow-fg} refresh  {yellow-fg}Esc/q{/yellow-fg} close";
+  " {key-fg}↑/↓{/key-fg} select  {key-fg}Enter{/key-fg} switch to endpoint  {key-fg}l{/key-fg} log command  " +
+  "{key-fg}Tab{/key-fg} list/details  {key-fg}c{/key-fg} client certs  {key-fg}R{/key-fg} refresh  {key-fg}Esc/q{/key-fg} close";
 
 const scrollbar = {
   ch: " ",
-  track: { bg: "magenta" },
-  style: { inverse: true },
+  track: { bg: "track" },
+  style: { bg: "thumb" },
 };
 
 export class EndpointViewer {
@@ -77,8 +78,8 @@ export class EndpointViewer {
       height: "90%",
       border: "line",
       tags: true,
-      label: ` {bold}{light-magenta-fg}Endpoints{/light-magenta-fg}{/bold} {gray-fg}${p.text(info.endpointUrl)}{/gray-fg} `,
-      style: { border: { fg: "magenta" }, bg: "black" },
+      label: ` {bold}{title-fg}Endpoints{/title-fg}{/bold} {muted-fg}${p.text(info.endpointUrl)}{/muted-fg} `,
+      style: { border: { fg: "popup" } },
     });
 
     // blessed does not offset the children of a bordered box: keep them inside the frame by hand
@@ -89,7 +90,7 @@ export class EndpointViewer {
       width: "100%-5",
       height: 4,
       tags: true,
-      content: ` {gray-fg}Fetching endpoints ...{/gray-fg}`,
+      content: ` {muted-fg}Fetching endpoints ...{/muted-fg}`,
     });
 
     this.list = blessed.list({
@@ -106,10 +107,10 @@ export class EndpointViewer {
       label: " {bold}Endpoints{/bold} ",
       scrollbar,
       style: {
-        border: { fg: "magenta" },
-        selected: { bg: "blue", bold: true },
-        item: { hover: { bg: "blue" } },
-        focus: { border: { fg: "yellow" } },
+        border: { fg: "border" },
+        selected: { bg: "selection", fg: "selectionText", bold: true },
+        item: { hover: { bg: "selection" } },
+        focus: { border: { fg: "focus" } },
       } as any,
       items: [],
     });
@@ -129,7 +130,7 @@ export class EndpointViewer {
       border: "line",
       label: " {bold}Details{/bold} ",
       scrollbar,
-      style: { border: { fg: "magenta" }, focus: { border: { fg: "yellow" } } } as any,
+      style: { border: { fg: "border" }, focus: { border: { fg: "focus" } } } as any,
     });
 
     this.footer = blessed.text({
@@ -186,12 +187,12 @@ export class EndpointViewer {
     if (!this.container) {
       return;
     }
-    this.header!.setContent(` {gray-fg}Fetching endpoints ...{/gray-fg}`);
+    this.header!.setContent(` {muted-fg}Fetching endpoints ...{/muted-fg}`);
     this.screen.render();
     try {
       this.report = await this.model.getEndpointReport();
     } catch (err) {
-      this.header?.setContent(` {red-fg}Cannot get the endpoints: ${p.text((err as Error).message)}{/red-fg}`);
+      this.header?.setContent(` {error-fg}Cannot get the endpoints: ${p.text((err as Error).message)}{/error-fg}`);
       this.screen.render();
       return;
     }
@@ -285,7 +286,7 @@ export class EndpointViewer {
     const ep = this.selectedEndpoint();
     if (!ep) return;
     if (this.report!.endpoints.indexOf(ep) === this.currentIndex) {
-      this.setFooter(` {green-fg}▶ already connected to #${ep.index}{/green-fg}   ${FOOTER.trim()}`);
+      this.setFooter(` {ok-fg}▶ already connected to #${ep.index}{/ok-fg}   ${FOOTER.trim()}`);
       return;
     }
     if (!ep.policy.supported) {
@@ -293,7 +294,7 @@ export class EndpointViewer {
         ep.policy.family === "pqc"
           ? `${p.text(ep.policy.name)} is post-quantum: node-opcua has no post-quantum SecureChannel yet`
           : `opcua-commander does not support ${p.text(ep.policy.name)}`;
-      this.setFooter(` {red-fg}✖ ${reason}{/red-fg}`);
+      this.setFooter(` {error-fg}✖ ${reason}{/error-fg}`);
       return;
     }
     this.pendingSwitch = ep;
@@ -301,20 +302,20 @@ export class EndpointViewer {
     const keep = monitored ? `, ${monitored} monitored item${monitored > 1 ? "s" : ""} will be created again` : "";
     this.setFooter(
       ` {bold}Switch to #${ep.index} ${securityModeName(ep.securityMode)} · ${p.text(ep.policy.name)}?{/bold}` +
-        ` {gray-fg}the current session is closed${keep}{/gray-fg}  {yellow-fg}y{/yellow-fg} switch  {yellow-fg}n/Esc{/yellow-fg} cancel`
+        ` {muted-fg}the current session is closed${keep}{/muted-fg}  {key-fg}y{/key-fg} switch  {key-fg}n/Esc{/key-fg} cancel`
     );
   }
 
   private async switchTo(ep: EndpointSummary): Promise<void> {
     this.switching = true;
-    this.setFooter(` {yellow-fg}switching to #${ep.index}: ${securityModeName(ep.securityMode)} · ${p.text(ep.policy.name)}…{/yellow-fg}`);
+    this.setFooter(` {warn-fg}switching to #${ep.index}: ${securityModeName(ep.securityMode)} · ${p.text(ep.policy.name)}…{/warn-fg}`);
     let result: Awaited<ReturnType<Model["reconnect"]>>;
     try {
       result = await this.model.reconnect({ securityMode: ep.securityMode, securityPolicy: ep.policy.uri as SecurityPolicy });
     } catch (err) {
       this.switching = false;
       this.pendingSwitch = undefined;
-      this.setFooter(` {red-fg}✖ cannot switch: ${p.text((err as Error).message)}{/red-fg}`);
+      this.setFooter(` {error-fg}✖ cannot switch: ${p.text((err as Error).message)}{/error-fg}`);
       return;
     }
     this.switching = false;

@@ -10,6 +10,7 @@
  * Escape answers like the choice whose key is "escape" (or just closes).
  */
 import blessed from "blessed";
+import "../theme/roles.js";
 
 export interface Choice {
   /** the key that picks it: "y", "a", "n", … */
@@ -39,7 +40,7 @@ export class ChoicePrompt {
     this.close();
     this.choices = choices;
     this.previousFocus = this.screen.focused as blessed.Widgets.BlessedElement;
-    const keys = choices.map((c) => `{yellow-fg}{bold}${c.key}{/bold}{/yellow-fg} ${c.label}`).join("    ");
+    const keys = choices.map((c) => `{key-fg}{bold}${c.key}{/bold}{/key-fg} ${c.label}`).join("    ");
     const content = [...lines, "", keys].map((l) => " " + l).join("\n");
     const width = Math.min(
       ((this.screen.width as number) || 100) - 4,
@@ -53,8 +54,8 @@ export class ChoicePrompt {
       height: lines.length + 4,
       border: "line",
       tags: true,
-      label: ` {bold}{cyan-fg}${blessed.escape(title)}{/cyan-fg}{/bold} `,
-      style: { border: { fg: "cyan" }, bg: "black" },
+      label: ` {bold}{title-fg}${blessed.escape(title)}{/title-fg}{/bold} `,
+      style: { border: { fg: "popup" } },
       content,
     });
     // the prompt reads every key while it is open: the menu shortcuts must not act behind it

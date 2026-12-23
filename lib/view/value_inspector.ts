@@ -5,6 +5,7 @@
  * The view follows the live value and keeps its scroll position.
  */
 import blessed from "blessed";
+import "../theme/roles.js";
 import { DataValue, DataType, VariantArrayType } from "node-opcua-client";
 import type { Model } from "../model/model.js";
 import { compactNumber, detectContent, formatSize, InspectorMode, inspectorLines, inspectorModes } from "../model/value_format.js";
@@ -51,8 +52,8 @@ export class ValueInspector {
       height: "85%",
       border: "line",
       tags: true,
-      label: ` {bold}{cyan-fg}Value{/cyan-fg}{/bold} ${blessed.escape(String(node.displayName ?? ""))} `,
-      style: { border: { fg: "cyan" }, bg: "black" },
+      label: ` {bold}{title-fg}Value{/title-fg}{/bold} ${blessed.escape(String(node.displayName ?? ""))} `,
+      style: { border: { fg: "popup" } },
     });
     // the app's screen does not move children inside their parent's border (autoPadding: false): offset them by hand
     this.header = blessed.box({ parent: this.container, top: 1, left: 1, width: "100%-4", height: 3, tags: true });
@@ -66,8 +67,7 @@ export class ValueInspector {
       tags: false,
       scrollable: true,
       alwaysScroll: true,
-      scrollbar: { ch: " ", track: { bg: "cyan" }, style: { inverse: true } } as any,
-      style: { fg: "white" },
+      scrollbar: { ch: " ", track: { bg: "track" }, style: { bg: "thumb" } } as any,
     });
     this.footer = blessed.text({ parent: this.container, bottom: 1, left: 1, width: "100%-4", height: 1, tags: true });
 
@@ -173,10 +173,10 @@ export class ValueInspector {
     const status = dataValue ? dataValue.statusCode.name : "";
     this.header.setContent(
       [
-        `{gray-fg}NodeId{/gray-fg} ${blessed.escape(this.node.nodeId.toString())}`,
-        `{gray-fg}Type{/gray-fg}   ${blessed.escape(type)}${blessed.escape(what)}`,
-        `{gray-fg}Status{/gray-fg} ${blessed.escape(status)}${time ? "  {gray-fg}at{/gray-fg} " + time.toISOString() : ""}` +
-          (this.frozen ? "  {yellow-fg}paused{/yellow-fg}" : ""),
+        `{muted-fg}NodeId{/muted-fg} ${blessed.escape(this.node.nodeId.toString())}`,
+        `{muted-fg}Type{/muted-fg}   ${blessed.escape(type)}${blessed.escape(what)}`,
+        `{muted-fg}Status{/muted-fg} ${blessed.escape(status)}${time ? "  {muted-fg}at{/muted-fg} " + time.toISOString() : ""}` +
+          (this.frozen ? "  {warn-fg}paused{/warn-fg}" : ""),
       ].join("\n")
     );
 
@@ -187,11 +187,11 @@ export class ValueInspector {
 
     const modeKeys = modes.length > 1
       ? modes
-          .map((m) => (m === this.mode ? `{inverse} ${MODE_KEY[m]} ${MODE_LABEL[m]} {/inverse}` : `{yellow-fg}${MODE_KEY[m]}{/yellow-fg} ${MODE_LABEL[m]}`))
-          .join("  ") + "  {yellow-fg}Tab{/yellow-fg} next view   "
+          .map((m) => (m === this.mode ? `{selection-bg}{selectionText-fg} ${MODE_KEY[m]} ${MODE_LABEL[m]} {/selectionText-fg}{/selection-bg}` : `{key-fg}${MODE_KEY[m]}{/key-fg} ${MODE_LABEL[m]}`))
+          .join("  ") + "  {key-fg}Tab{/key-fg} next view   "
       : "";
     this.footer.setContent(
-      ` ${modeKeys}{yellow-fg}↑/↓ PgUp/PgDn g/G{/yellow-fg} scroll   {yellow-fg}p{/yellow-fg} ${this.frozen ? "resume" : "pause"}   {yellow-fg}Esc/q{/yellow-fg} close`
+      ` ${modeKeys}{key-fg}↑/↓ PgUp/PgDn g/G{/key-fg} scroll   {key-fg}p{/key-fg} ${this.frozen ? "resume" : "pause"}   {key-fg}Esc/q{/key-fg} close`
     );
     this.screen.render();
   }

@@ -9,7 +9,7 @@ import { MessageSecurityMode, NodeId, ServerState, SecurityPolicy, UserTokenType
 import { Model } from "../lib/model/model.js";
 import { makeCertificate } from "../lib/make_certificate.js";
 import type { ServerSnapshot } from "../lib/model/server_info.js";
-import { colorNamespace, NAMESPACE_PALETTE, sharesColorWith } from "../lib/view/namespace_colors.js";
+import { colorNamespace, namespaceColor, sharesColorWith } from "../lib/view/namespace_colors.js";
 import { NamespaceTable, namespaceTableLines, truncateMiddle } from "../lib/view/namespace_table.js";
 import {
   columnsFor,
@@ -75,11 +75,10 @@ function snapshot(values: ServerSnapshot["values"] = {}): ServerSnapshot {
 }
 
 describe("namespace colours", () => {
-  it("keeps the 13 basic colours first, then gives up to 26 namespaces their own colour", () => {
-    expect(colorNamespace(0, "x")).toBe("\x1b[38;5;7mx\x1b[39m");
-    expect(colorNamespace(13, "x")).toBe("\x1b[38;5;208mx\x1b[39m");
-    expect(new Set(NAMESPACE_PALETTE).size).toBe(NAMESPACE_PALETTE.length);
-    expect(NAMESPACE_PALETTE.length).toBe(26);
+  it("gives up to 26 namespaces their own colour, then starts again", () => {
+    expect(colorNamespace(0, "x")).toBe(`\x1b[38;5;${namespaceColor(0)}mx\x1b[39m`);
+    expect(new Set(Array.from({ length: 40 }, (_, i) => namespaceColor(i))).size).toBe(26);
+    expect(namespaceColor(27)).toBe(namespaceColor(1));
     expect(sharesColorWith(17)).toBeUndefined();
     expect(sharesColorWith(27)).toBe(1);
   });
@@ -96,7 +95,7 @@ describe("namespace colours", () => {
     expect(plain(wide.rows[1])).toContain("(server)");
     expect(wide.rows[2]).toContain("{open}braces{close}"); // server text is escaped
     expect(plain(wide.rows[2])).toContain("≡ns1");
-    expect(wide.rows[0]).toContain("\x1b[38;5;7m██ ns0");
+    expect(wide.rows[0]).toContain(`\x1b[38;5;${namespaceColor(0)}m██ ns0`);
     expect(plain(namespaceTableLines(namespaces, 60).header)).not.toContain("version");
     expect(truncateMiddle("http://opcfoundation.org/UA/Machinery/Jobs/", 20)).toBe("http://opc…ery/Jobs/");
   });
@@ -146,7 +145,7 @@ describe("server panel layout", () => {
 
     // the selected field is shown in inverse, and has its variable
     const selected = layoutServerPanel(sections, 60, 1, 0);
-    expect(selected.lines.join("\n")).toContain("{inverse}");
+    expect(selected.lines.join("\n")).toContain("{selection-bg}");
     expect(selected.selectable[0].field.nodeId?.toString()).toBe(resolveNodeId(VariableIds.Server_ServerStatus_State).toString());
 
     // a rise of rejected requests since the panel opened, a stopped server, a skewed clock
@@ -161,12 +160,12 @@ describe("server panel layout", () => {
       baseline: { rejectedRequestsCount: 3, securityRejectedRequestsCount: 0, rejectedSessionCount: 0, securityRejectedSessionCount: 0 },
     });
     const lines = layoutServerPanel(alarming, 60, 1).lines.join("\n");
-    expect(lines).toContain("{red-fg}Shutdown{/red-fg}");
+    expect(lines).toContain("{error-fg}Shutdown{/error-fg}");
     expect(plain(lines)).toMatch(/SecondsTillShutdown\s+30/);
     expect(plain(lines)).toMatch(/ShutdownReason\s+update/);
-    expect(lines).toContain("{yellow-fg}5 ▲{/yellow-fg}");
-    expect(lines).toContain("{red-fg}1 ▲{/red-fg}"); // security rejections show at every detail level once they rise
-    expect(lines).toContain("{#ff9900-fg}120");
+    expect(lines).toContain("{warn-fg}5 ▲{/warn-fg}");
+    expect(lines).toContain("{error-fg}1 ▲{/error-fg}"); // security rejections show at every detail level once they rise
+    expect(lines).toContain("{alert-fg}120");
     expect(plain(lines)).toContain("degraded");
     expect(plain(lines)).toContain("−5.0 s");
 

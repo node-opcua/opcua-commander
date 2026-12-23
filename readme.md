@@ -41,14 +41,16 @@ Then press **`?`** for help, **`e`** for the endpoints, **`s`** for the server v
 
 ### Explore the address space
 
-The tree shows every node with its type, and each namespace in its own colour (**`n`** shows the namespace table). The panel on the right shows the attributes of the selected node, with units and EURange; **`r`** switches it to the node's references (**`f`** forward, **`b`** backward, **`a`** all), and **`Enter`** on a reference jumps to its target.
+The tree shows every node with its type, and each namespace in its own colour (**`n`** shows the namespace table). The panel on the right shows the attributes of the selected node, with units and EURange; **`r`** switches it to the node's references, grouped by ReferenceType, each target with its type definition and its NodeId (**`f`** forward, **`b`** backward, **`a`** all). **`Enter`** on a reference jumps to its target.
 
 - **Go straight to a node**: press **`/`**, type `ns=2;s=MyVariable`, `nsu=http://…;i=1001` or a name, and press **`Enter`**. The tree expands down to the node.
 - **Go back and forward** through the nodes you visited with **`[`** and **`]`**.
-- **Write a value** with **`w`**.
+- **Write a value** with **`w`**, from a number to a whole structure ([see below](#write-structures-unions-and-arrays)).
 - **Toggle subtype mode** with **`h`**, to walk type hierarchies through `HasSubtype` only.
 
 <p align="center"><img src="docs/screenshots/main.svg" alt="The address space tree, the attributes of an AnalogItem, and live values with their units and range gauges"></p>
+
+<p align="center"><img src="docs/screenshots/references.svg" alt="The references of a boiler, grouped by ReferenceType: HasTypeDefinition, HasComponent, with the type definition and the NodeId of each target"></p>
 
 ### Monitor live values
 
@@ -58,6 +60,9 @@ Press **`m`** on a variable to monitor it. On an object, **`m`** offers to monit
 - **Readable values.** Integers have no decimals, dates are in ISO 8601, and arrays show as `[3] 1, 2, 3`. Binary values never garble the terminal: they show as `JPEG image · 33.3 kB · ffd8ffe0…`.
 - **Smooth with hundreds of items.** Only the rows that changed are redrawn, and the selection stays on its item while values update.
 - **Inspect a value** with **`Enter`**. A ByteString shows as a hex + ASCII dump, text or Base64. Arrays and structures show in full, and the view follows live updates.
+- **See and change the settings** of a monitored item with **`p`**: SamplingInterval, QueueSize, DiscardOldest, MonitoringMode, and the filter (Trigger, DeadbandType, DeadbandValue). The dialog shows what you ask for next to what the server really uses, and says when the server revised it. The settings are kept when the connection comes back.
+
+<p align="center"><img src="docs/screenshots/monitoring.svg" alt="The settings of a monitored item: what is requested and what the server uses, with an absolute deadband of 0.5 °C"></p>
 
 <p align="center"><img src="docs/screenshots/inspector.svg" alt="The value inspector: a 33 kB JPEG ByteString as a hex and ASCII dump"></p>
 
@@ -82,9 +87,23 @@ opcua-commander -e opc.tcp://host:4840 --ecc         # ECC_nistP256_AesGcm + Sig
 
 The Info panel border always shows how the session is protected (`RSA SignAndEncrypt · Aes256_Sha256_RsaPss`, `ECC …` or `UNSECURED`) and who it runs as. A dot shows the connection's health: 🟢 connected, 🟠 no answer or reconnecting, 🔴 disconnected.
 
+### Write structures, unions and arrays
+
+Press **`w`** on a variable. A simple value is typed and checked in place, then **`Enter`** writes it. A structure or an array opens as a **Name / Type / Value** tree, built from the DataTypes of the server:
+
+- **fields**, the inherited ones included, each checked against its type as you type;
+- **optional fields**: **`Space`** adds one, **`Ctrl-D`** removes it;
+- **unions**: **`Enter`** chooses the member;
+- **arrays**: **`Ctrl-N`** adds an element, **`Ctrl-D`** removes it. Matrices are edited in place;
+- **abstract types** (`BaseDataType`, `Number`, `Structure`, …): **`Ctrl-T`** chooses the concrete type, in a list you can filter.
+
+**`Ctrl-S`** writes the value, **`Ctrl-R`** reads it again and forgets your changes. What you don't touch is sent back exactly as it was read.
+
+<p align="center"><img src="docs/screenshots/write.svg" alt="Writing an RfidScanResult: a union with its member, an optional field, and an array of structures"></p>
+
 ### Call methods
 
-Select a method and press **`k`**. The dialog has one field per input argument, with its data type and description, and checks what you type before anything is sent. Enumerations, arrays, dates, NodeIds, GUIDs and byte strings are supported. The output arguments and the status of the call appear in place, so you can call again straight away.
+Select a method and press **`k`**. The dialog has one field per input argument, with its data type and description, and checks what you type before anything is sent. Enumerations, arrays, dates, NodeIds, GUIDs and byte strings are supported, and **`→`** opens a structure or an array in the same tree as for writing. The output arguments and the status of the call appear in place, so you can call again straight away.
 
 <p align="center"><img src="docs/screenshots/method.svg" alt="The method call dialog: input arguments checked as typed, and the output arguments of the call"></p>
 
@@ -117,6 +136,16 @@ The view opens as a popup; **`d`** docks it beside the tree.
 
   Where the server answers, its endpoints are listed: pick one to connect to it without restarting.
 
+### Dark, light, or your own theme
+
+opcua-commander asks the terminal for its background and starts in dark or in light to match. Press **`t`** to choose another theme: each one is shown on the live screen as you move, **`Enter`** keeps it for the next time, **`Esc`** goes back.
+
+- Built in: `dark`, `light`, `catppuccin-mocha`, `catppuccin-latte`, `dracula`, `gruvbox-dark`, `gruvbox-light`, `nord`, `solarized-dark`, `solarized-light`, `tokyo-night`, and `terminal`, which keeps the colours of your terminal.
+- **Any [btop](https://github.com/aristocratos/btop) theme**: those installed with btop or in `~/.config/btop/themes` are in the list, and `--theme ./my.theme` takes a file.
+- Whatever the theme, a text too close to its background is made lighter or darker until it reads (a contrast of at least 4.5 to 1).
+
+<p align="center"><img src="docs/screenshots/themes.svg" alt="The theme picker over the main view, showing the light theme"></p>
+
 ---
 
 ## Install
@@ -145,6 +174,7 @@ opcua-commander needs Node.js 20 or newer. On the first start it makes its own R
 | `-u, --userName <name>`, `-p, --password <password>` | log in with a user name and password |
 | `-c, --userCertificate <file>`, `-k, --userCertificatePrivateKey <file>` | log in with an X509 user certificate |
 | `-l, --endpoints` | print the server's endpoints, certificates and connect commands, then exit |
+| `--theme <theme>` | `auto` (dark or light, like the terminal), a built-in theme, a btop theme by name, or a `.theme` file |
 | `--showNamespace` | show the namespace index in the tree |
 
 Names are case-insensitive. A policy without a mode means `SignAndEncrypt`. Unknown or contradictory options are reported instead of falling back to an insecure connection.
@@ -153,16 +183,17 @@ Names are case-insensitive. A policy without a mode means `SignAndEncrypt`. Unkn
 
 | Where | Keys |
 | --- | --- |
-| **Anywhere** | **`?`** help · **`Tab`** / **`Shift-Tab`** next / previous panel · **`e`** endpoints · **`s`** server view · **`n`** namespaces · **`a`** alarms · **`i`** switch user · **`q`** quit |
+| **Anywhere** | **`?`** help · **`Tab`** / **`Shift-Tab`** next / previous panel · **`e`** endpoints · **`s`** server view · **`n`** namespaces · **`a`** alarms · **`i`** switch user · **`t`** theme · **`q`** quit |
 | **Tree** | **`↑ ↓`** move · **`→ +`** expand · **`← -`** collapse · **`/`** or **`f`** find or go to a NodeId · **`m`** monitor · **`k`** call a method · **`w`** write · **`r`** attributes ↔ references · **`[`** **`]`** back / forward · **`h`** subtype mode |
 | **Find bar** | **`Enter`** go · **`F3`** / **`Shift-F3`** next / previous match · **`Ctrl-U`** clear · **`Esc`** cancel |
 | **References** | **`f`** forward · **`b`** backward · **`a`** all · **`Enter`** go to the target |
-| **Monitored items** | **`Enter`** inspect the value · **`u`** stop monitoring |
+| **Monitored items** | **`Enter`** inspect the value · **`p`** settings · **`u`** stop monitoring |
 | **Value inspector** | **`h`** hex · **`t`** text · **`b`** Base64 · **`p`** pause · **`Esc`** close |
 | **Endpoint viewer** | **`Enter`** switch to the endpoint · **`l`** log its command line · **`c`** this client's certificates · **`R`** refresh · **`Esc`** close |
 | **Server view** | **`Enter`** / **`→`** open a ▸ line · **`Backspace`** / **`←`** back · **`g`** go to the node · **`w`** save a certificate · **`d`** dock / popup · **`+`** **`-`** more / less detail · **`R`** read again · **`Esc`** close |
 | **Alarms** | **`Enter`** acknowledge, confirm or comment the selected alarm · **`a`** close |
-| **Method call** | **`Tab`** / **`↑ ↓`** next argument · **`Ctrl-U`** clear · **`Enter`** call · **`Esc`** close |
+| **Write**, structures | **`↑ ↓`** move · **`← →`** close / open, or choose · **`Enter`** member, type or next field · **`Space`** add an optional field · **`Ctrl-N`** new element · **`Ctrl-D`** remove · **`Ctrl-T`** type · **`Ctrl-S`** write · **`Ctrl-R`** read again · **`Esc`** close |
+| **Method call** | **`Tab`** / **`↑ ↓`** next argument · **`→`** edit a structure or an array · **`Ctrl-U`** clear · **`Enter`** call · **`Esc`** close |
 | **Info log** | **`c`** clear |
 
 ---

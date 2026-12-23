@@ -80,7 +80,7 @@ describe("derived states and OPC UA headers", () => {
     const header = table.lines.slice(0, -2).map(plain);
     expect(header.at(-1)).toMatch(/^SessionName\s+Count$/);
     expect(header.join(" ")).toMatch(/Current.*Subscriptions/);
-    expect(table.lines.at(-1)).toContain("{inverse}");
+    expect(table.lines.at(-1)).toContain("{selection-bg}");
     expect(table.items.map((i) => i.line)).toEqual([table.lines.length - 2, table.lines.length - 1]);
   });
 });

@@ -15,6 +15,7 @@ import {
   StatusCodes,
   Variant,
   makeRoles,
+  nodesets,
   standardUnits,
 } from "node-opcua";
 
@@ -41,6 +42,8 @@ export async function startDemoServer(port: number, folder: string): Promise<Dem
   });
   const server = new OPCUAServer({
     port,
+    // the AutoID types: the reader of the conveyor gives structures, with a union, an optional field and an array
+    nodeset_filename: [nodesets.standard, nodesets.di, nodesets.autoId],
     hostname: "localhost",
     serverCertificateManager,
     certificateFile,
@@ -80,7 +83,27 @@ export async function startDemoServer(port: number, folder: string): Promise<Dem
     description: "Steam boiler, hall B",
   });
   plantNs.addObject({ browseName: "Boiler2", organizedBy: plant, description: "Steam boiler, hall C" });
-  plantNs.addObject({ browseName: "Conveyor", organizedBy: plant });
+  const conveyor = plantNs.addObject({ browseName: "Conveyor", organizedBy: plant });
+  const reader = plantNs.addObject({ browseName: "RfidReader", componentOf: conveyor });
+  const autoId = addressSpace.getNamespace("http://opcfoundation.org/UA/AutoID/");
+  const timestamp = new Date();
+  const lastScan = plantNs.addVariable({
+    componentOf: reader,
+    browseName: "LastScan",
+    dataType: autoId.findDataType("RfidScanResult")!.nodeId,
+    value: {
+      dataType: DataType.ExtensionObject,
+      value: addressSpace.constructExtensionObject(autoId.findDataType("RfidScanResult")!, {
+        codeType: "EPC",
+        scanData: { string: "PALLET-004217" },
+        timestamp,
+        sighting: [
+          { antenna: 1, strength: -41, timestamp, currentPowerLevel: 27 },
+          { antenna: 2, strength: -58, timestamp, currentPowerLevel: 27 },
+        ],
+      }),
+    },
+  });
 
   const analog = (browseName: string, unit: any, low: number, high: number, value: () => number, description: string) =>
     plantNs.addAnalogDataItem({
@@ -183,6 +206,7 @@ export async function startDemoServer(port: number, folder: string): Promise<Dem
     nodeIds: {
       boiler: boiler.nodeId.toString(),
       temperature: temperature.nodeId.toString(),
+      lastScan: lastScan.nodeId.toString(),
       level: level.nodeId.toString(),
       snapshot: snapshot.nodeId.toString(),
       start: start.nodeId.toString(),

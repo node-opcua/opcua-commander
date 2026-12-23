@@ -41,13 +41,13 @@ function escapeTags(s: string): string {
 
 export const tagPainter: Painter = {
   bold: (s) => `{bold}${s}{/bold}`,
-  dim: (s) => `{gray-fg}${s}{/gray-fg}`,
-  red: (s) => `{red-fg}${s}{/red-fg}`,
-  green: (s) => `{green-fg}${s}{/green-fg}`,
-  yellow: (s) => `{yellow-fg}${s}{/yellow-fg}`,
-  blue: (s) => `{light-blue-fg}${s}{/light-blue-fg}`,
-  magenta: (s) => `{light-magenta-fg}${s}{/light-magenta-fg}`,
-  cyan: (s) => `{cyan-fg}${s}{/cyan-fg}`,
+  dim: (s) => `{muted-fg}${s}{/muted-fg}`,
+  red: (s) => `{error-fg}${s}{/error-fg}`,
+  green: (s) => `{ok-fg}${s}{/ok-fg}`,
+  yellow: (s) => `{warn-fg}${s}{/warn-fg}`,
+  blue: (s) => `{rsa-fg}${s}{/rsa-fg}`,
+  magenta: (s) => `{ecc-fg}${s}{/ecc-fg}`,
+  cyan: (s) => `{accent-fg}${s}{/accent-fg}`,
   text: escapeTags,
 };
 

@@ -3,6 +3,7 @@
  * words, and what can be done to it (acknowledge, confirm, comment).
  */
 import blessed, { Widgets } from "blessed";
+import "../theme/roles.js";
 import { ClientAlarm, NodeId } from "node-opcua-client";
 import type { AlarmAction } from "../model/model.js";
 import { printable } from "../model/value_format.js";
@@ -57,12 +58,12 @@ export function availableAlarmActions(alarm: ClientAlarm): AlarmAction[] {
 
 /** "active · UNACKED", "inactive · acked · UNCONFIRMED", "disabled" — and its colour */
 export function alarmStateText(state: AlarmState): { text: string; color: string } {
-  if (!state.enabled) return { text: "disabled", color: "gray" };
+  if (!state.enabled) return { text: "disabled", color: "muted" };
   const parts = [state.active ? "active" : "inactive"];
   if (state.hasAck) parts.push(state.acked ? "acked" : "UNACKED");
   if (state.hasConfirm && state.acked) parts.push(state.confirmed ? "confirmed" : "UNCONFIRMED");
   const waiting = (state.hasAck && !state.acked) || (state.hasConfirm && state.acked && !state.confirmed);
-  const color = state.active && waiting ? "light-red" : waiting ? "yellow" : state.active ? "light-yellow" : "gray";
+  const color = state.active && waiting ? "error" : waiting ? "warn" : state.active ? "warn" : "muted";
   return { text: parts.join(" · "), color };
 }
 

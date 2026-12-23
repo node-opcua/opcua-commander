@@ -20,14 +20,14 @@ const now = new Date(Date.UTC(2026, 0, 1, 12, 0, 0));
 
 describe("connection status dot", () => {
   it("shows a coloured dot and a few words", () => {
-    expect(connectionStatusTags(at("connected"), now)).toMatch(/^\{green-fg\}●/);
+    expect(connectionStatusTags(at("connected"), now)).toMatch(/^\{ok-fg\}●/);
     expect(strip(connectionStatusTags(at("connected"), now))).toBe("● connected");
     expect(strip(connectionStatusTags(at("connecting"), now))).toBe("● connecting…");
-    expect(connectionStatusTags(at("reconnecting", 3, 75), now)).toMatch(/^\{#ff9900-fg\}●/);
+    expect(connectionStatusTags(at("reconnecting", 3, 75), now)).toMatch(/^\{alert-fg\}●/);
     expect(strip(connectionStatusTags(at("reconnecting", 3, 75), now))).toBe("● reconnecting #3 1m15s");
     expect(strip(connectionStatusTags(at("reconnecting", 0, 4), now))).toBe("● reconnecting 4s");
     expect(strip(connectionStatusTags(at("no-keepalive", 0, 12), now))).toBe("● no answer 12s");
-    expect(connectionStatusTags(at("disconnected"), now)).toMatch(/^\{red-fg\}●/);
+    expect(connectionStatusTags(at("disconnected"), now)).toMatch(/^\{error-fg\}●/);
     expect(statusIsTicking(at("reconnecting"))).toBe(true);
     expect(statusIsTicking(at("connected"))).toBe(false);
     expect(shortDuration(3 * 3600 * 1000 + 5 * 60 * 1000)).toBe("3h05m");

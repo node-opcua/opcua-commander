@@ -28,7 +28,7 @@ describe("alarm states and actions", () => {
   it("offers what the state allows", () => {
     const unacked = alarm({ enabledState: true, activeState: true, ackedState: false, confirmedState: false });
     expect(availableAlarmActions(unacked)).toEqual(["acknowledge", "comment"]);
-    expect(alarmStateText(alarmState(unacked))).toEqual({ text: "active · UNACKED", color: "light-red" });
+    expect(alarmStateText(alarmState(unacked))).toEqual({ text: "active · UNACKED", color: "error" });
 
     const acked = alarm({ enabledState: true, activeState: false, ackedState: true, confirmedState: false });
     expect(availableAlarmActions(acked)).toEqual(["confirm", "comment"]);
@@ -36,7 +36,7 @@ describe("alarm states and actions", () => {
 
     const done = alarm({ enabledState: true, activeState: false, ackedState: true, confirmedState: true });
     expect(availableAlarmActions(done)).toEqual(["comment"]);
-    expect(alarmStateText(alarmState(done)).color).toBe("gray");
+    expect(alarmStateText(alarmState(done)).color).toBe("muted");
 
     // no ConfirmedState: never offers confirm
     expect(availableAlarmActions(alarm({ enabledState: true, activeState: true, ackedState: true, confirmedState: undefined }))).toEqual(["comment"]);

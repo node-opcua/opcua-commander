@@ -10,6 +10,7 @@
  * off from this machine's.
  */
 import blessed from "blessed";
+import "../theme/roles.js";
 import { NodeId, resolveNodeId, ServerState, VariableIds } from "node-opcua-client";
 import type { ClientStatistics } from "../model/model.js";
 import type { ServerSnapshot, ServerVariable, SessionsDiagnostics } from "../model/server_info.js";
@@ -79,10 +80,10 @@ export function localDateTime(date: Date): string {
 const limit = (value: unknown) => (typeof value !== "number" ? undefined : value === 0 ? "no limit" : groupDigits(value));
 
 export function serviceLevelText(level: number): { text: string; color?: string } {
-  if (level >= 200) return { text: "healthy" };
-  if (level >= 2) return { text: "degraded", color: "#ff9900" };
-  if (level === 1) return { text: "no data", color: "red" };
-  return { text: "maintenance", color: "red" };
+  if (level >= 200) return { text: "healthy", color: "ok" };
+  if (level >= 2) return { text: "degraded", color: "alert" };
+  if (level === 1) return { text: "no data", color: "error" };
+  return { text: "maintenance", color: "error" };
 }
 
 const REDUNDANCY = ["None", "Cold", "Warm", "Hot", "Transparent", "HotAndMirrored"];
@@ -114,7 +115,7 @@ export function serverPanelSections(data: ServerPanelData): PanelSection[] {
   const statusFields: PanelField[] = [];
   if (status) {
     const stateName = typeof status.state === "number" ? (ServerState as any)[status.state] ?? String(status.state) : String(status.state);
-    statusFields.push({ label: "State", value: stateName, level: 1, color: stateName === "Running" ? "green" : "red", nodeId: id("Server_ServerStatus_State") });
+    statusFields.push({ label: "State", value: stateName, level: 1, color: stateName === "Running" ? "ok" : "error", nodeId: id("Server_ServerStatus_State") });
   }
   if (typeof v.serviceLevel === "number") {
     const sl = serviceLevelText(v.serviceLevel);
@@ -133,7 +134,7 @@ export function serverPanelSections(data: ServerPanelData): PanelSection[] {
         label: "(ClockOffset)",
         value: `${offset >= 0 ? "+" : "−"}${(Math.abs(offset) / 1000).toFixed(1)} s`,
         level: 1,
-        color: Math.abs(offset) > 2000 ? "#ff9900" : undefined,
+        color: Math.abs(offset) > 2000 ? "alert" : undefined,
       });
     }
   }
@@ -143,11 +144,11 @@ export function serverPanelSections(data: ServerPanelData): PanelSection[] {
       label: "SecondsTillShutdown",
       value: seconds > 0 ? String(seconds) : "0",
       level: seconds > 0 ? 1 : 2,
-      color: seconds > 0 ? "red" : undefined,
+      color: seconds > 0 ? "error" : undefined,
       nodeId: id("Server_ServerStatus_SecondsTillShutdown"),
     });
     const reason = status.shutdownReason?.text ?? "";
-    if (reason) statusFields.push({ label: "ShutdownReason", value: reason, level: 1, color: "red", nodeId: id("Server_ServerStatus_ShutdownReason") });
+    if (reason) statusFields.push({ label: "ShutdownReason", value: reason, level: 1, color: "error", nodeId: id("Server_ServerStatus_ShutdownReason") });
   }
   if (typeof v.redundancy === "number") {
     statusFields.push({ label: "RedundancySupport", value: REDUNDANCY[v.redundancy] ?? String(v.redundancy), level: 2, nodeId: id("Server_ServerRedundancy_RedundancySupport") });
@@ -165,7 +166,7 @@ export function serverPanelSections(data: ServerPanelData): PanelSection[] {
   const toSubscriptions: PageRef = { kind: "subscriptions" };
   const toRejected: PageRef = { kind: "rejected" };
   if (v.diagnosticsEnabled === false) {
-    summaryFields.push({ label: "EnabledFlag", value: "false (the server keeps no diagnostics)", level: 1, color: "#ff9900", nodeId: id("Server_ServerDiagnostics_EnabledFlag") });
+    summaryFields.push({ label: "EnabledFlag", value: "false (the server keeps no diagnostics)", level: 1, color: "alert", nodeId: id("Server_ServerDiagnostics_EnabledFlag") });
   } else if (diag) {
     const rise = (key: string, value: number) => (data.baseline && value > (data.baseline[key] ?? value) ? " ▲" : "");
     const of = (current: number, max: unknown) => (typeof max === "number" && max > 0 ? `${current} of ${groupDigits(max)}` : String(current));
@@ -187,10 +188,10 @@ export function serverPanelSections(data: ServerPanelData): PanelSection[] {
     });
     summaryFields.push(counter("CumulatedSubscriptionCount", "cumulatedSubscriptionCount", 2, toSubscriptions));
     summaryFields.push(counter("PublishingIntervalCount", "publishingIntervalCount", 3));
-    summaryFields.push(counter("RejectedRequestsCount", "rejectedRequestsCount", 1, toRejected, "yellow"));
-    summaryFields.push(counter("SecurityRejectedRequestsCount", "securityRejectedRequestsCount", 2, toRejected, "red"));
-    summaryFields.push(counter("RejectedSessionCount", "rejectedSessionCount", 2, toRejected, "yellow"));
-    summaryFields.push(counter("SecurityRejectedSessionCount", "securityRejectedSessionCount", 2, toRejected, "red"));
+    summaryFields.push(counter("RejectedRequestsCount", "rejectedRequestsCount", 1, toRejected, "warn"));
+    summaryFields.push(counter("SecurityRejectedRequestsCount", "securityRejectedRequestsCount", 2, toRejected, "error"));
+    summaryFields.push(counter("RejectedSessionCount", "rejectedSessionCount", 2, toRejected, "warn"));
+    summaryFields.push(counter("SecurityRejectedSessionCount", "securityRejectedSessionCount", 2, toRejected, "error"));
     summaryFields.push(counter("ServerViewCount", "serverViewCount", 3));
   }
   if (summaryFields.length) sections.push({ title: "ServerDiagnosticsSummary", level: 1, fields: summaryFields });
@@ -202,7 +203,7 @@ export function serverPanelSections(data: ServerPanelData): PanelSection[] {
     { label: "(User)", value: c.user, level: 1, drill: ours },
     { label: "(RoundTrip)", value: `${data.snapshot.roundTripMs} ms at ${localDateTime(data.snapshot.readAt).slice(11)}`, level: 1 },
     { label: "(MonitoredItems)", value: groupDigits(c.monitoredItems), level: 1 },
-    { label: "(Reconnections)", value: String(c.reconnectionCount), level: 1, color: c.reconnectionCount > 0 ? "yellow" : undefined },
+    { label: "(Reconnections)", value: String(c.reconnectionCount), level: 1, color: c.reconnectionCount > 0 ? "warn" : undefined },
   ];
   if (c.sessionId) {
     clientFields.push({ label: "SessionId", value: c.sessionId, level: 2, drill: ours });
@@ -228,7 +229,7 @@ export function serverPanelSections(data: ServerPanelData): PanelSection[] {
   const limitField = (name: ServerVariable, level: Detail, variable: keyof typeof VariableIds): PanelField | undefined => {
     const text = limit(v[name]);
     if (text === undefined) return undefined;
-    return { label: String(variable).split("_").pop()!, value: text, level, nodeId: id(variable), color: text === "no limit" ? "gray" : undefined, drill: toLimits };
+    return { label: String(variable).split("_").pop()!, value: text, level, nodeId: id(variable), color: text === "no limit" ? "muted" : undefined, drill: toLimits };
   };
   const capabilityFields: PanelField[] = [];
   if (typeof v.minSampleRate === "number") {
@@ -437,7 +438,7 @@ export class ServerPanel {
     try {
       const snapshot = await this.source.readServerSnapshot();
       if (!snapshot) {
-        this.box?.setContent(" {red-fg}not connected{/red-fg}");
+        this.box?.setContent(" {error-fg}not connected{/error-fg}");
         this.screen.render();
         return;
       }
@@ -445,7 +446,7 @@ export class ServerPanel {
       this.live = {};
       this.baseline ??= diagnosticsBaseline(snapshot);
     } catch (err) {
-      this.box?.setContent(` {red-fg}cannot read the server status: ${blessed.escape((err as Error).message)}{/red-fg}`);
+      this.box?.setContent(` {error-fg}cannot read the server status: ${blessed.escape((err as Error).message)}{/error-fg}`);
       this.screen.render();
       return;
     }
@@ -470,9 +471,9 @@ export class ServerPanel {
       alwaysScroll: true,
       keys: false,
       mouse: true,
-      scrollbar: { ch: " ", track: { bg: "cyan" }, style: { inverse: true } } as any,
-      label: " {bold}{cyan-fg}Server{/cyan-fg}{/bold} ",
-      style: { border: { fg: "cyan" }, focus: { border: { fg: "yellow" } }, ...(popup ? { bg: "black" } : {}) } as any,
+      scrollbar: { ch: " ", track: { bg: "track" }, style: { bg: "thumb" } } as any,
+      label: " {bold}{title-fg}Server{/title-fg}{/bold} ",
+      style: { border: { fg: popup ? "popup" : "border" }, focus: { border: { fg: popup ? "popup" : "focus" } } } as any,
       content: " reading the server status…",
     });
     const box = this.box;
@@ -570,7 +571,7 @@ export class ServerPanel {
         });
         const view = fromSections({ title: "", sections }, this.detail);
         const hidden = layoutServerPanel(sections, width, this.detail).hidden;
-        if (this.detail < 3 && hidden > 0) view.lines.push(`{gray-fg}${hidden} more fields: [+]{/gray-fg}`);
+        if (this.detail < 3 && hidden > 0) view.lines.push(`{muted-fg}${hidden} more fields: [+]{/muted-fg}`);
         return view;
       }
       case "sessions":
@@ -582,7 +583,7 @@ export class ServerPanel {
         const built = certificatePage(this.sessions, page.sessionId);
         this.certificate = built.certificate;
         const view = fromSections(built);
-        if (built.certificate) view.lines.push("", "{gray-fg}[w] write it to a PEM file (to trust it on a server: its PKI trusted/certs folder){/gray-fg}");
+        if (built.certificate) view.lines.push("", "{muted-fg}[w] write it to a PEM file (to trust it on a server: its PKI trusted/certs folder){/muted-fg}");
         if (this.notice) view.lines.push(this.notice);
         return view;
       }
@@ -627,7 +628,7 @@ export class ServerPanel {
 
     const status = this.live.status ?? this.snapshot.values.status;
     const stateName = status ? (ServerState as any)[status.state] ?? String(status.state) : "";
-    const dot = stateName === "Running" ? "{green-fg}●{/green-fg}" : "{red-fg}●{/red-fg}";
+    const dot = stateName === "Running" ? "{ok-fg}●{/ok-fg}" : "{error-fg}●{/error-fg}";
     const keys =
       this.stack.length > 1
         ? "[Enter] open  [Backspace] back  [g] go to  [d] dock  [Esc] close"
@@ -635,7 +636,7 @@ export class ServerPanel {
     const label = this.label(dot, stateName, this.stack.map((s, i) => (i === this.stack.length - 1 ? view.title : this.titleOf(s.page))).slice(1), keys);
     this.box.setLabel(label.text);
     // the keys did not fit on the border: they go under the page
-    if (!label.withKeys) this.lines.push("", ...wrapTagged(`{gray-fg}${keys}{/gray-fg}`, width, "  "));
+    if (!label.withKeys) this.lines.push("", ...wrapTagged(`{muted-fg}${keys}{/muted-fg}`, width, "  "));
     this.box.setContent(this.lines.join("\n"));
     const line = this.items[state.selected]?.line;
     if (line !== undefined) {
@@ -667,7 +668,7 @@ export class ServerPanel {
       trail[last] = truncate(trail[last], Math.max(1, trail[last].length - (plain(trail, false) - room)));
     }
     const text = trail.map((t) => ` › ${blessed.escape(t)}`).join("");
-    return { text: ` {bold}{cyan-fg}Server{/cyan-fg}{/bold} ${dot} ${blessed.escape(state)}${text}${withKeys ? ` {gray-fg}${keys}{/gray-fg}` : ""} `, withKeys };
+    return { text: ` {bold}{title-fg}Server{/title-fg}{/bold} ${dot} ${blessed.escape(state)}${text}${withKeys ? ` {muted-fg}${keys}{/muted-fg}` : ""} `, withKeys };
   }
 
   /** a short title for a page further down the breadcrumb */
@@ -775,10 +776,10 @@ export class ServerPanel {
     const file = path.resolve(this.certificateFolder, cert.pkiFileName);
     try {
       fs.writeFileSync(file, cert.pem);
-      this.notice = `{green-fg}✔ written to ${blessed.escape(file)}{/green-fg}`;
+      this.notice = `{ok-fg}✔ written to ${blessed.escape(file)}{/ok-fg}`;
       console.log(`client certificate written to ${file}`);
     } catch (err) {
-      this.notice = `{red-fg}✘ cannot write ${blessed.escape(file)}: ${blessed.escape((err as Error).message)}{/red-fg}`;
+      this.notice = `{error-fg}✘ cannot write ${blessed.escape(file)}: ${blessed.escape((err as Error).message)}{/error-fg}`;
     }
     this.render();
   }

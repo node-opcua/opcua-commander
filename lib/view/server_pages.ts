@@ -35,7 +35,7 @@ export interface Status {
   color: string;
 }
 
-const ORANGE = "#ff9900";
+const ORANGE = "alert";
 
 const time = (value: unknown): Date | undefined => (value instanceof Date && value.getTime() > 0 ? value : undefined);
 
@@ -68,12 +68,12 @@ export function sessionStatus(session: any, now: Date): Status {
   const last = time(session.clientLastContactTime) ?? time(session.clientConnectionTime);
   const timeout = Number(session.actualSessionTimeout ?? 0);
   const age = last ? now.getTime() - last.getTime() : 0;
-  if (timeout > 0 && age > timeout * 0.8) return { text: "timing out", color: "red" };
+  if (timeout > 0 && age > timeout * 0.8) return { text: "timing out", color: "error" };
   if (timeout > 0 && age > timeout * 0.5) return { text: "idle", color: ORANGE };
   if (Number(session.currentSubscriptionsCount ?? 0) > 0 && Number(session.currentPublishRequestsInQueue ?? 0) === 0) {
-    return { text: "no publish requests", color: "yellow" };
+    return { text: "no publish requests", color: "warn" };
   }
-  return { text: "active", color: "green" };
+  return { text: "active", color: "ok" };
 }
 
 /**
@@ -82,15 +82,15 @@ export function sessionStatus(session: any, now: Date): Status {
  * maximum, the server deletes the subscription.
  */
 export function subscriptionStatus(subscription: any, previous?: any): Status {
-  if (subscription.publishingEnabled === false) return { text: "disabled", color: "gray" };
+  if (subscription.publishingEnabled === false) return { text: "disabled", color: "muted" };
   const lifetime = Number(subscription.currentLifetimeCount ?? 0);
   const maxLifetime = Number(subscription.maxLifetimeCount ?? 0);
-  if (maxLifetime > 0 && lifetime >= maxLifetime * 0.5) return { text: "expiring", color: "red" };
+  if (maxLifetime > 0 && lifetime >= maxLifetime * 0.5) return { text: "expiring", color: "error" };
   if (lifetime > 0) return { text: "late", color: ORANGE };
   const lost = (s: any) =>
     Number(s?.monitoringQueueOverflowCount ?? 0) + Number(s?.eventQueueOverflowCount ?? 0) + Number(s?.discardedMessageCount ?? 0);
-  if (previous && lost(subscription) > lost(previous)) return { text: "losing data", color: "yellow" };
-  return { text: "ok", color: "green" };
+  if (previous && lost(subscription) > lost(previous)) return { text: "losing data", color: "warn" };
+  return { text: "ok", color: "ok" };
 }
 
 const idOf = (value: unknown) => (value instanceof NodeId ? value.toString() : String(value ?? ""));
@@ -113,12 +113,12 @@ function securityOf(diag: SessionsDiagnostics, sessionId: string): any | undefin
  * (node-opcua up to 2.197 at least): that shows as "—", never as anonymous.
  */
 export function userIdentity(security: any | undefined): { text: string; color?: string; known: boolean } {
-  if (!security) return { text: "?", color: "gray", known: false };
+  if (!security) return { text: "?", color: "muted", known: false };
   const user = String(security.clientUserIdOfSession ?? "");
   const mechanism = String(security.authenticationMechanism ?? "");
   if (user) return { text: user, known: true };
   if (/^anonymous$/i.test(mechanism)) return { text: "Anonymous", known: true };
-  return { text: "—", color: "gray", known: false };
+  return { text: "—", color: "muted", known: false };
 }
 
 /** the user of a session for the sessions table: "?" when the server does not give the security diagnostics */
@@ -129,10 +129,10 @@ export function sessionUser(diag: SessionsDiagnostics, sessionId: string): strin
 
 /** "SignAndEncrypt · Basic256Sha256", "None" */
 export function securityText(security: any | undefined): { text: string; color?: string } {
-  if (!security) return { text: "?", color: "gray" };
+  if (!security) return { text: "?", color: "muted" };
   const mode = SECURITY_MODES[n(security.securityMode)] ?? String(security.securityMode ?? "?");
   const policy = shortUri(security.securityPolicyUri);
-  const color = mode === "None" ? "red" : mode === "Sign" ? "yellow" : "green";
+  const color = mode === "None" ? "error" : mode === "Sign" ? "warn" : "ok";
   return { text: mode === "None" || !policy ? mode : `${mode} · ${policy}`, color };
 }
 
@@ -161,8 +161,8 @@ export function securityHint(diag: SessionsDiagnostics): string[] {
   if (diag.security.ok) return [];
   const needs = securityNeeds(diag.security.status);
   return [
-    `{gray-fg}SessionSecurityDiagnosticsArray {red-fg}(${blessed.escape(diag.security.status)}){/red-fg}: the users, security modes and certificates stay hidden.{/gray-fg}`,
-    `{gray-fg}${blessed.escape(needs.join(" "))}{/gray-fg}`,
+    `{muted-fg}SessionSecurityDiagnosticsArray {error-fg}(${blessed.escape(diag.security.status)}){/error-fg}: the users, security modes and certificates stay hidden.{/muted-fg}`,
+    `{muted-fg}${blessed.escape(needs.join(" "))}{/muted-fg}`,
   ];
 }
 
@@ -217,7 +217,7 @@ export function wrapName(name: string, width: number): string[] {
 /**
  * A table with the exact OPC UA field names as headers, each wrapped between
  * its words to the width of its column; rows cut to fit `width`; the selected
- * row in inverse. Columns narrow down to their minimum; when that is still too
+ * row on the selection colour. Columns narrow down to their minimum; when that is still too
  * wide, the columns of lowest priority go, and `hidden` says how many.
  */
 export function renderTable(
@@ -276,18 +276,18 @@ export function renderTable(
       })
       .join(" ");
     items.push({ line: firstLine + lines.length, drill: row.drill, nodeId: row.nodeId });
-    lines.push(r === selected ? `{inverse}${text}{/inverse}` : text);
+    lines.push(r === selected ? `{selection-bg}${text}{/selection-bg}` : text);
   });
   return { lines, items, hidden: allColumns.length - columns.length };
 }
 
 /** "3 columns hidden: a wider terminal shows them, Enter shows every field" */
 export function hiddenColumnsLine(hidden: number): string[] {
-  return hidden ? [`{gray-fg}${hidden} column${hidden > 1 ? "s" : ""} hidden: a wider terminal shows them, [Enter] shows every field{/gray-fg}`] : [];
+  return hidden ? [`{muted-fg}${hidden} column${hidden > 1 ? "s" : ""} hidden: a wider terminal shows them, [Enter] shows every field{/muted-fg}`] : [];
 }
 
 /** the legend of the labels in parentheses */
-export const DERIVED_LEGEND = "{gray-fg}(…) worked out by opcua-commander: not an OPC UA field{/gray-fg}";
+export const DERIVED_LEGEND = "{muted-fg}(…) worked out by opcua-commander: not an OPC UA field{/muted-fg}";
 
 const n = (value: unknown) => Number(value ?? 0);
 const count = (value: unknown) => {
@@ -311,10 +311,10 @@ function unreadable(title: string, status: string, what: string): PageView {
   return {
     title,
     lines: [
-      `{red-fg}The server did not give the ${what}: ${blessed.escape(status)}{/red-fg}`,
+      `{error-fg}The server did not give the ${what}: ${blessed.escape(status)}{/error-fg}`,
       "",
-      "{gray-fg}Some servers show their diagnostics only to a secure session, or to some users:",
-      "[e] endpoints to connect securely, [i] switch user.{/gray-fg}",
+      "{muted-fg}Some servers show their diagnostics only to a secure session, or to some users:",
+      "[e] endpoints to connect securely, [i] switch user.{/muted-fg}",
     ],
     items: [],
   };
@@ -346,7 +346,7 @@ export function sessionsPage(diag: SessionsDiagnostics, ourSessionId: string | u
     const last = time(s.clientLastContactTime);
     const errors = n(s.totalRequestCount?.errorCount);
     const unauthorized = n(s.unauthorizedRequestCount);
-    const user = diag.security.ok ? userIdentity(securityOf(diag, id)) : { text: "?", color: "gray" };
+    const user = diag.security.ok ? userIdentity(securityOf(diag, id)) : { text: "?", color: "muted" };
     const security = securityText(securityOf(diag, id));
     return {
       cells: [
@@ -366,11 +366,11 @@ export function sessionsPage(diag: SessionsDiagnostics, ourSessionId: string | u
         count(unauthorized),
       ],
       colors: [
-        "cyan", undefined, user.color,
+        "accent", undefined, user.color,
         ...(diag.security.ok ? [security.color] : []),
         undefined, undefined, undefined, status.color, undefined, undefined, undefined, undefined,
-        errors > 0 ? "red" : undefined,
-        unauthorized > 0 ? "red" : undefined,
+        errors > 0 ? "error" : undefined,
+        unauthorized > 0 ? "error" : undefined,
       ],
       drill: { kind: "session", sessionId: id },
       nodeId: nodeIdOf(s.sessionId),
@@ -379,11 +379,11 @@ export function sessionsPage(diag: SessionsDiagnostics, ourSessionId: string | u
   const table = renderTable(columns, rows, width, selected);
   const hint = securityHint(diag);
   const lines = [...table.lines, ...hiddenColumnsLine(table.hidden)];
-  if (sessions.length === 0) lines.push("{gray-fg}no session{/gray-fg}");
-  lines.push("", `{gray-fg}{cyan-fg}●{/cyan-fg} this client   [Enter] SessionDiagnostics   [g] the session object in the tree{/gray-fg}`, DERIVED_LEGEND);
+  if (sessions.length === 0) lines.push("{muted-fg}no session{/muted-fg}");
+  lines.push("", `{muted-fg}{accent-fg}●{/accent-fg} this client   [Enter] SessionDiagnostics   [g] the session object in the tree{/muted-fg}`, DERIVED_LEGEND);
   if (hint.length) lines.push(...hint);
   else if (diag.security.ok && sessions.some((s) => !userIdentity(securityOf(diag, idOf(s.sessionId))).known)) {
-    lines.push("{gray-fg}ClientUserIdOfSession —: the server leaves the user of the session empty{/gray-fg}");
+    lines.push("{muted-fg}ClientUserIdOfSession —: the server leaves the user of the session empty{/muted-fg}");
   }
   return { title: `SessionDiagnosticsArray (${sessions.length})`, lines, items: table.items };
 }
@@ -435,7 +435,7 @@ export function sessionPage(
   if (!session) {
     return {
       title: "SessionDiagnostics",
-      sections: [{ title: "SessionDiagnostics", level: 1, fields: [{ label: "SessionId", value: `${sessionId} is gone (closed or timed out)`, level: 1, color: "gray" }] }],
+      sections: [{ title: "SessionDiagnostics", level: 1, fields: [{ label: "SessionId", value: `${sessionId} is gone (closed or timed out)`, level: 1, color: "muted" }] }],
     };
   }
   const status = sessionStatus(session, now);
@@ -450,12 +450,12 @@ export function sessionPage(
     f("SessionName", name, undefined, { nodeId: node }),
     f("SessionId", sessionId, undefined, { nodeId: node }),
     // this client knows who it activated its own session as, whatever the server says
-    ...(sessionId === ourSessionId && ourUser ? [f("(User)", `${ourUser} (this client)`, "cyan")] : []),
+    ...(sessionId === ourSessionId && ourUser ? [f("(User)", `${ourUser} (this client)`, "accent")] : []),
     f("(Status)", status.text, status.color),
     f("ClientConnectionTime", whenText(time(session.clientConnectionTime), now)),
     f("ClientLastContactTime", last ? `${whenText(last, now)} (${shortAge(now.getTime() - last.getTime())} ago)` : "—"),
     f("ActualSessionTimeout", timeout ? `${timeout} ms` : "—"),
-    ...(left !== undefined ? [f("(TimesOutIn)", shortAge(Math.max(0, left)), left < timeout * 0.2 ? "red" : undefined)] : []),
+    ...(left !== undefined ? [f("(TimesOutIn)", shortAge(Math.max(0, left)), left < timeout * 0.2 ? "error" : undefined)] : []),
     f("CurrentPublishRequestsInQueue", count(session.currentPublishRequestsInQueue)),
     f("MaxResponseMessageSize", n(session.maxResponseMessageSize) || "no limit"),
     f("EndpointUrl", session.endpointUrl || "—"),
@@ -483,22 +483,22 @@ export function sessionPage(
   const securityFields: PanelField[] = security
     ? [
         f("ClientUserIdOfSession", user.known ? user.text : "— (left empty by the server)", user.color),
-        f("ClientUserIdHistory", history.length ? history.join(" → ") : "—", history.length ? undefined : "gray"),
-        f("AuthenticationMechanism", empty(security.authenticationMechanism), security.authenticationMechanism ? undefined : "gray"),
-        f("Encoding", empty(security.encoding), security.encoding ? undefined : "gray"),
+        f("ClientUserIdHistory", history.length ? history.join(" → ") : "—", history.length ? undefined : "muted"),
+        f("AuthenticationMechanism", empty(security.authenticationMechanism), security.authenticationMechanism ? undefined : "muted"),
+        f("Encoding", empty(security.encoding), security.encoding ? undefined : "muted"),
         f("TransportProtocol", empty(security.transportProtocol)),
         f("SecurityMode", SECURITY_MODES[n(security.securityMode)] ?? security.securityMode, securityMode.color),
         f("SecurityPolicyUri", shortUri(security.securityPolicyUri) || "—"),
         certificate
           ? f("ClientCertificate", certificateLine(certificate), certificateColor(certificate), { drill: { kind: "certificate", sessionId } })
-          : f("ClientCertificate", security.clientCertificate?.length ? `${security.clientCertificate.length} bytes (unreadable)` : "none", "gray"),
+          : f("ClientCertificate", security.clientCertificate?.length ? `${security.clientCertificate.length} bytes (unreadable)` : "none", "muted"),
         ...(certificate && certificate.applicationUri !== client.applicationUri
-          ? [f("(UriMismatch)", "✘ certificate ≠ ApplicationUri", "red", { drill: { kind: "certificate", sessionId } })]
+          ? [f("(UriMismatch)", "✘ certificate ≠ ApplicationUri", "error", { drill: { kind: "certificate", sessionId } })]
           : []),
       ]
     : diag.security.ok
-      ? [f("(NotListed)", "the server does not list this session", "gray")]
-      : securityNeeds(diag.security.status).map((line) => f("", line, "gray"));
+      ? [f("(NotListed)", "the server does not list this session", "muted")]
+      : securityNeeds(diag.security.status).map((line) => f("", line, "muted"));
 
   const errors = n(session.totalRequestCount?.errorCount);
   const unauthorized = n(session.unauthorizedRequestCount);
@@ -508,20 +508,20 @@ export function sessionPage(
       drill: subscriptions.length ? { kind: "subscriptions", sessionId } : undefined,
     }),
     f("CurrentMonitoredItemsCount", count(session.currentMonitoredItemsCount)),
-    f("TotalRequestCount", `${count(session.totalRequestCount?.totalCount)} · ErrorCount ${errors}`, errors > 0 ? "red" : undefined),
-    f("UnauthorizedRequestCount", count(unauthorized), unauthorized > 0 ? "red" : undefined),
+    f("TotalRequestCount", `${count(session.totalRequestCount?.totalCount)} · ErrorCount ${errors}`, errors > 0 ? "error" : undefined),
+    f("UnauthorizedRequestCount", count(unauthorized), unauthorized > 0 ? "error" : undefined),
   ];
 
   const used = SERVICES.filter(([key]) => n(session[key]?.totalCount) > 0);
   const serviceFields: PanelField[] = used.map(([key, label]) => {
     const e = n(session[key]?.errorCount);
-    return f(label, `${count(session[key]?.totalCount)}${e ? ` · ErrorCount ${e}` : ""}`, e ? "red" : undefined);
+    return f(label, `${count(session[key]?.totalCount)}${e ? ` · ErrorCount ${e}` : ""}`, e ? "error" : undefined);
   });
-  if (SERVICES.length > used.length) serviceFields.push(f("(Unused)", `${SERVICES.length - used.length} services at 0`, "gray"));
+  if (SERVICES.length > used.length) serviceFields.push(f("(Unused)", `${SERVICES.length - used.length} services at 0`, "muted"));
 
   const subscriptionFields: PanelField[] = subscriptions.map((s) => {
     const st = subscriptionStatus(s);
-    return f(String(s.subscriptionId), `PublishingInterval ${s.publishingInterval} ms · MonitoredItemCount ${count(s.monitoredItemCount)} · (${st.text})`, st.color === "green" ? undefined : st.color, {
+    return f(String(s.subscriptionId), `PublishingInterval ${s.publishingInterval} ms · MonitoredItemCount ${count(s.monitoredItemCount)} · (${st.text})`, st.color === "ok" ? undefined : st.color, {
       drill: { kind: "subscription", subscriptionId: n(s.subscriptionId) },
     });
   });
@@ -590,12 +590,12 @@ export function subscriptionsPage(
         status.text,
       ],
       colors: [
-        "cyan", undefined, undefined, undefined, undefined, undefined, undefined,
+        "accent", undefined, undefined, undefined, undefined, undefined, undefined,
         n(s.currentLifetimeCount) > 0 ? ORANGE : undefined,
         undefined, undefined, undefined,
-        late > 0 ? "yellow" : undefined,
-        overflow > 0 ? "yellow" : undefined,
-        n(s.discardedMessageCount) > 0 ? "yellow" : undefined,
+        late > 0 ? "warn" : undefined,
+        overflow > 0 ? "warn" : undefined,
+        n(s.discardedMessageCount) > 0 ? "warn" : undefined,
         status.color,
       ],
       drill: { kind: "subscription", subscriptionId: n(s.subscriptionId) },
@@ -604,11 +604,11 @@ export function subscriptionsPage(
   });
   const table = renderTable(columns, rows, width, selected);
   const lines = [...table.lines, ...hiddenColumnsLine(table.hidden)];
-  if (subscriptions.length === 0) lines.push("{gray-fg}no subscription{/gray-fg}");
+  if (subscriptions.length === 0) lines.push("{muted-fg}no subscription{/muted-fg}");
   lines.push(
     "",
-    "{gray-fg}CurrentLifetimeCount rises while the client sends no Publish request; at MaxLifetimeCount the server deletes the subscription.{/gray-fg}",
-    "{gray-fg}(Status): ok, late (CurrentLifetimeCount > 0), expiring (half of MaxLifetimeCount), disabled, losing data (overflow or discarded rising).{/gray-fg}",
+    "{muted-fg}CurrentLifetimeCount rises while the client sends no Publish request; at MaxLifetimeCount the server deletes the subscription.{/muted-fg}",
+    "{muted-fg}(Status): ok, late (CurrentLifetimeCount > 0), expiring (half of MaxLifetimeCount), disabled, losing data (overflow or discarded rising).{/muted-fg}",
     DERIVED_LEGEND
   );
   const sessionName = sessionId ? names.get(sessionId) : undefined;
@@ -624,14 +624,14 @@ export function subscriptionPage(diag: SessionsDiagnostics, subscriptionId: numb
   if (!s) {
     return {
       title: `SubscriptionDiagnostics ${subscriptionId}`,
-      sections: [{ title: "SubscriptionDiagnostics", level: 1, fields: [{ label: "SubscriptionId", value: `${subscriptionId} is gone (deleted or expired)`, level: 1, color: "gray" }] }],
+      sections: [{ title: "SubscriptionDiagnostics", level: 1, fields: [{ label: "SubscriptionId", value: `${subscriptionId} is gone (deleted or expired)`, level: 1, color: "muted" }] }],
     };
   }
   const before = previous?.subscriptions.ok ? previous.subscriptions.value.find((p) => n(p.subscriptionId) === subscriptionId) : undefined;
   const status = subscriptionStatus(s, before);
   const sessionId = idOf(s.sessionId);
   const sessionName = diag.sessions.ok ? diag.sessions.value.find((x) => idOf(x.sessionId) === sessionId)?.sessionName : undefined;
-  const nonZero = (value: number) => (value > 0 ? "yellow" : undefined);
+  const nonZero = (value: number) => (value > 0 ? "warn" : undefined);
   const f = (label: string, value: unknown, color?: string): PanelField => ({ label, value: String(value), level: 1, color });
   const c = (label: string, key: string, warn = false): PanelField => f(label, count(s[key]), warn ? nonZero(n(s[key])) : undefined);
   return {
@@ -700,7 +700,7 @@ export function subscriptionPage(diag: SessionsDiagnostics, subscriptionId: numb
 // ---------------------------------------------------------------- other pages
 
 export function rejectedPage(summary: any, diag: SessionsDiagnostics | undefined): { title: string; sections: PanelSection[] } {
-  const f = (label: string, value: unknown): PanelField => ({ label, value: count(value), level: 1, color: n(value) > 0 ? "yellow" : undefined });
+  const f = (label: string, value: unknown): PanelField => ({ label, value: count(value), level: 1, color: n(value) > 0 ? "warn" : undefined });
   const sections: PanelSection[] = [
     {
       title: "ServerDiagnosticsSummary",
@@ -714,7 +714,7 @@ export function rejectedPage(summary: any, diag: SessionsDiagnostics | undefined
             f("SessionTimeoutCount", summary.sessionTimeoutCount),
             f("SessionAbortCount", summary.sessionAbortCount),
           ]
-        : [{ label: "(NotReadable)", value: "no ServerDiagnosticsSummary", level: 1, color: "gray" }],
+        : [{ label: "(NotReadable)", value: "no ServerDiagnosticsSummary", level: 1, color: "muted" }],
     },
   ];
   if (diag?.sessions.ok) {
@@ -727,10 +727,10 @@ export function rejectedPage(summary: any, diag: SessionsDiagnostics | undefined
             label: truncate(String(s.sessionName ?? ""), 24),
             value: `ErrorCount ${n(s.totalRequestCount?.errorCount)} · UnauthorizedRequestCount ${n(s.unauthorizedRequestCount)}`,
             level: 1 as const,
-            color: "red",
+            color: "error",
             drill: { kind: "session" as const, sessionId: idOf(s.sessionId) },
           }))
-        : [{ label: "(None)", value: "no session with ErrorCount or UnauthorizedRequestCount", level: 1, color: "gray" }],
+        : [{ label: "(None)", value: "no session with ErrorCount or UnauthorizedRequestCount", level: 1, color: "muted" }],
     });
   }
   return { title: "ServerDiagnosticsSummary › rejections", sections };
@@ -742,7 +742,7 @@ export function limitsPage(limits: { name: string; value: number; nodeId: NodeId
     label: l.name,
     value: l.value === 0 ? "0 (no limit)" : count(l.value),
     level: 1,
-    color: l.value === 0 ? "gray" : undefined,
+    color: l.value === 0 ? "muted" : undefined,
     nodeId: l.nodeId,
   });
   const sections: PanelSection[] = [];
@@ -750,7 +750,7 @@ export function limitsPage(limits: { name: string; value: number; nodeId: NodeId
   const operations = limits.filter(isOperation).map(field);
   if (capabilities.length) sections.push({ title: "ServerCapabilities", level: 1, fields: capabilities });
   if (operations.length) sections.push({ title: "OperationLimits", level: 1, fields: operations });
-  if (sections.length === 0) sections.push({ title: "ServerCapabilities", level: 1, fields: [{ label: "(None)", value: "the server publishes no limit", level: 1, color: "gray" }] });
+  if (sections.length === 0) sections.push({ title: "ServerCapabilities", level: 1, fields: [{ label: "(None)", value: "the server publishes no limit", level: 1, color: "muted" }] });
   return { title: "ServerCapabilities", sections };
 }
 
@@ -788,8 +788,8 @@ export function validityText(cert: CertificateDetails, now = new Date()): string
 
 export function certificateColor(cert: CertificateDetails, now = new Date()): string | undefined {
   const days = (cert.validTo.getTime() - now.getTime()) / 86400000;
-  if (days < 0 || cert.validFrom.getTime() > now.getTime()) return "red";
-  if (days < 30) return "yellow";
+  if (days < 0 || cert.validFrom.getTime() > now.getTime()) return "error";
+  if (days < 30) return "warn";
   return undefined;
 }
 
@@ -811,25 +811,25 @@ export function certificatePage(
   const f = (label: string, value: unknown, color?: string): PanelField => ({ label, value: String(value), level: 1, color });
   if (!cert) {
     if (!diag.security.ok) {
-      const fields = securityNeeds(diag.security.status).map((line) => f("", line, "gray"));
+      const fields = securityNeeds(diag.security.status).map((line) => f("", line, "muted"));
       return { title: `${name} › ClientCertificate`, sections: [{ title: "ClientCertificate", status: diag.security.status, level: 1, fields }] };
     }
     const why = !security ? "the session is gone" : security.clientCertificate?.length ? "unreadable" : "none (SecurityMode None)";
-    return { title: `${name} › ClientCertificate`, sections: [{ title: "ClientCertificate", level: 1, fields: [f("ClientCertificate", why, "gray")] }] };
+    return { title: `${name} › ClientCertificate`, sections: [{ title: "ClientCertificate", level: 1, fields: [f("ClientCertificate", why, "muted")] }] };
   }
   const applicationUri = session?.clientDescription?.applicationUri;
   const uriMatches = cert.applicationUri === applicationUri;
-  const validityColor = certificateColor(cert, now) ?? "green";
+  const validityColor = certificateColor(cert, now) ?? "ok";
   const sections: PanelSection[] = [
     {
       title: "Certificate",
       level: 1,
       fields: [
         f("Subject", cert.subject),
-        f("Issuer", cert.selfSigned ? `${cert.issuer} (self-signed)` : cert.issuer, cert.selfSigned ? "yellow" : undefined),
+        f("Issuer", cert.selfSigned ? `${cert.issuer} (self-signed)` : cert.issuer, cert.selfSigned ? "warn" : undefined),
         f("SerialNumber", cert.serialNumber),
         f("SignatureAlgorithm", cert.signatureAlgorithm),
-        f("PublicKey", cert.keyDescription, cert.keyType === "ec" ? "magenta" : undefined),
+        f("PublicKey", cert.keyDescription, cert.keyType === "ec" ? "ecc" : undefined),
         f("NotBefore", cert.validFrom.toISOString().replace("T", " ").substring(0, 19)),
         f("NotAfter", cert.validTo.toISOString().replace("T", " ").substring(0, 19)),
         f("(Validity)", validityText(cert, now), validityColor),
@@ -839,8 +839,8 @@ export function certificatePage(
       title: "SubjectAltName",
       level: 1,
       fields: [
-        f("URI", cert.applicationUri ?? "(none)", uriMatches ? undefined : "red"),
-        f("(ApplicationUri)", uriMatches ? "✔ the same as ClientDescription.ApplicationUri" : `✘ ClientDescription.ApplicationUri is ${applicationUri ?? "(none)"}`, uriMatches ? "green" : "red"),
+        f("URI", cert.applicationUri ?? "(none)", uriMatches ? undefined : "error"),
+        f("(ApplicationUri)", uriMatches ? "✔ the same as ClientDescription.ApplicationUri" : `✘ ClientDescription.ApplicationUri is ${applicationUri ?? "(none)"}`, uriMatches ? "ok" : "error"),
         ...cert.dnsNames.map((d, i) => f(i === 0 ? "DNS" : "", d)),
         ...cert.ipAddresses.map((d, i) => f(i === 0 ? "IP" : "", d)),
       ],
@@ -859,7 +859,7 @@ export function certificatePage(
     {
       title: "Thumbprints",
       level: 1,
-      fields: [f("SHA-1", cert.sha1Thumbprint), f("SHA-256", cert.sha256Fingerprint), f("(PkiFileName)", cert.pkiFileName, "cyan")],
+      fields: [f("SHA-1", cert.sha1Thumbprint), f("SHA-256", cert.sha256Fingerprint), f("(PkiFileName)", cert.pkiFileName, "accent")],
     },
   ];
   if (cert.chainSubjects.length) {

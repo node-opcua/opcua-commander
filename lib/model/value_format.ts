@@ -123,7 +123,7 @@ export function base64Lines(bytes: Buffer, width = 76): string[] {
 }
 
 /** node-opcua gives Int64 / UInt64 as [high, low] */
-function int64ToString(value: unknown, signed: boolean): string {
+export function int64ToString(value: unknown, signed: boolean): string {
   if (Array.isArray(value) && value.length === 2) {
     const n = (BigInt(value[0] >>> 0) << 32n) | BigInt(value[1] >>> 0);
     return (signed ? BigInt.asIntN(64, n) : n).toString();

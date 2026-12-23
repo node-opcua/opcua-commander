@@ -505,14 +505,14 @@ export function securityBadgeTags(mode: MessageSecurityMode, policy: string): st
   const info = describePolicy(policy);
   const family =
     info.family === "pqc"
-      ? "{cyan-fg}{bold} PQC {/bold}{/cyan-fg}"
+      ? "{accent-fg}{bold} PQC {/bold}{/accent-fg}"
       : info.family === "ecc"
-      ? "{magenta-fg}{bold} ECC {/bold}{/magenta-fg}"
+      ? "{ecc-fg}{bold} ECC {/bold}{/ecc-fg}"
       : info.family === "rsa"
-        ? "{blue-fg}{bold} RSA {/bold}{/blue-fg}"
-        : "{red-fg}{bold} UNSECURED {/bold}{/red-fg}";
+        ? "{rsa-fg}{bold} RSA {/bold}{/rsa-fg}"
+        : "{error-fg}{bold} UNSECURED {/bold}{/error-fg}";
   if (info.family === "none") {
     return family;
   }
-  return `${family}{white-fg}${securityModeName(mode)} · ${info.name}{/white-fg}`;
+  return `${family}{text-fg}${securityModeName(mode)} · ${info.name}{/text-fg}`;
 }

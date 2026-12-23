@@ -3,68 +3,79 @@ import { format, callbackify } from "util";
 import chalk from "chalk";
 
 import { TreeItem } from "../widget/tree_item.js";
-import { ClientAlarm, ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNodeId, VariantArrayType } from "node-opcua-client";
+import { ClientAlarm, ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNodeId } from "node-opcua-client";
 import type { AlarmAction } from "../model/model.js";
 
 import { Tree } from "../widget/widget_tree.js";
 import { Model, NodeChild } from "../model/model.js";
 import { ALARM_HEADERS, alarmState, availableAlarmActions, updateAlarmBox } from "./alarm_box.js";
 import { TextPrompt } from "./text_prompt.js";
-import { colorNamespace } from "./namespace_colors.js";
+import { LINES_PER_ITEM, monitoredLines, selectTwoLines, updateLines } from "./monitored_list.js";
+import { MonitoringDialog } from "./monitoring_dialog.js";
+import { groupReferences, landingLine, ReferenceGroup, ReferenceLines, referenceLines } from "./reference_groups.js";
 import { NamespaceTable } from "./namespace_table.js";
 import { ServerPanel } from "./server_panel.js";
 import { openSwitchUser, SwitchUserMemory } from "./switch_user.js";
 import { w } from "../utils/utils.js";
 import { EndpointViewer } from "./endpoint_viewer.js";
 import { MethodCallDialog } from "./method_call_dialog.js";
+import { WriteDialog } from "./write_dialog.js";
 import { ConnectionRecovery } from "./connection_recovery.js";
 import { ValueInspector } from "./value_inspector.js";
 import { ChoicePrompt } from "./choice_prompt.js";
 import { offerMonitorChildren } from "./monitor_children.js";
-import { fitColumns, keepLabelAboveJunctions, updateListTableRows } from "../widget/listtable_update.js";
+import { keepLabelAboveJunctions } from "../widget/listtable_update.js";
 import { connectionStatusTags, statusIsTicking } from "./connection_status.js";
 
-const ALARM_LABEL = " {bold}Alarms - Conditions{/bold} {gray-fg}[Enter] acknowledge / confirm / comment{/gray-fg} ";
+const ALARM_LABEL = " {bold}{title-fg}Alarms - Conditions{/title-fg}{/bold} {muted-fg}[Enter] acknowledge / confirm / comment{/muted-fg} ";
 
 /** the selected row of the Monitored Items list, with and without the keyboard */
-const SELECTED_FOCUSED = { bg: "blue", fg: "white", bold: true };
-const SELECTED_UNFOCUSED = { bg: "#3a3a3a", fg: "white", bold: false };
+const SELECTED_FOCUSED = { bg: "selection", fg: "selectionText", bold: true };
+const SELECTED_UNFOCUSED = { bg: "selectionDim", fg: "text", bold: false };
 
 /** the Monitored Items list is redrawn at most this often (ms), however many values change */
 const MONITORED_REFRESH_MS = 250;
 import type { ConnectionFailure } from "../model/connection_diagnosis.js";
 import { securityBadgeTags } from "../security/security.js";
 import "../blessed-terminfo-fix.js";
+import { applyTheme, ColorDepth } from "../theme/painter.js";
+import { DARK_THEME, Theme } from "../theme/themes.js";
+import { ThemePicker } from "./theme_picker.js";
 
 const w2 = "40%";
 
 const scrollbar = {
   ch: " ",
   track: {
-    bg: "cyan",
+    bg: "track",
   },
   style: {
-    inverse: true,
+    bg: "thumb",
   },
 };
 
-const style = {
+/** a style of its own for each panel: blessed changes the border of the one that gets the keyboard */
+const panelStyle = () => ({
+  border: {
+    fg: "border",
+  },
   focus: {
     border: {
-      fg: "yellow",
+      fg: "focus",
     },
     bold: false,
   },
   item: {
     hover: {
-      bg: "blue",
+      bg: "selection",
     },
   },
   selected: {
-    bg: "blue",
+    bg: "selection",
+    fg: "selectionText",
     bold: true,
   },
-};
+});
 
 
 export function makeItems(arr: any[], width: number): string[] {
@@ -75,8 +86,24 @@ export function makeItems(arr: any[], width: number): string[] {
 
 let refreshTimer: NodeJS.Timeout | null = null;
 
+export interface ViewOptions {
+  theme?: Theme;
+  /** how many colours the terminal has */
+  colorDepth?: ColorDepth;
+  /** the theme picker's current choice: a theme's name, or "auto" */
+  themeName?: string;
+  /** is the terminal's background dark? what "auto" follows */
+  terminalIsDark?: boolean;
+  /** keep the theme chosen in the picker for the next start */
+  saveTheme?: (name: string) => void;
+}
+
 export class View {
   private monitoredItemsList: any;
+  private monitoredItemsHeader!: blessed.Widgets.TextElement;
+  /** the NodeIds of the items the list shows, and the one under the cursor */
+  private _monitoredShown: string[] = [];
+  private _monitoredSelection?: string;
 
   public screen!: blessed.Widgets.Screen;
   public area1!: blessed.Widgets.BoxElement;
@@ -87,12 +114,11 @@ export class View {
   public attributeListNodeId?: NodeId;
   public logWindow!: blessed.Widgets.ListElement;
   public tree!: Tree;
-  public writeForm!: blessed.Widgets.BoxElement;
-  public valuesToWriteElement!: blessed.Widgets.TextboxElement;
   public filterForm!: blessed.Widgets.BoxElement;
   public filterInputElement!: blessed.Widgets.TextboxElement;
   public referenceList!: blessed.Widgets.ListElement;
   public referenceListHelp!: blessed.Widgets.TextElement;
+  public referenceListHeader!: blessed.Widgets.TextElement;
   public treeHelp!: blessed.Widgets.TextElement;
   public monitoredItemsHelp!: blessed.Widgets.TextElement;
   public logWindowHelp!: blessed.Widgets.TextElement;
@@ -101,13 +127,19 @@ export class View {
   private _historyIndex = -1;
   private _isPushingToHistory = false;
   private _referenceFilter: "both" | "forward" | "backward" = "both";
+  private _referenceGroups: ReferenceGroup[] = [];
+  private _referenceLines: ReferenceLines = { header: "", lines: [], nodeIds: [] };
+  private _referenceFilling = 0;
 
   public model: Model;
   private endpointViewer!: EndpointViewer;
   private methodDialog!: MethodCallDialog;
+  private writeDialog!: WriteDialog;
   private valueInspector!: ValueInspector;
+  private monitoringDialog!: MonitoringDialog;
   private choicePrompt!: ChoicePrompt;
   private textPrompt!: TextPrompt;
+  private themePicker!: ThemePicker;
   private namespaceTable!: NamespaceTable;
   private serverPanel!: ServerPanel;
   /** the last user name and certificate files typed in the switch-user dialog */
@@ -120,7 +152,7 @@ export class View {
   public securityBadge!: blessed.Widgets.TextElement;
 
   /** `screen`: the terminal to draw on; by default the one the app runs in (another one for tests and screenshots) */
-  constructor(model: Model, screen?: blessed.Widgets.Screen) {
+  constructor(model: Model, screen?: blessed.Widgets.Screen, options: ViewOptions = {}) {
     this.model = model;
 
     // Create a screen object.
@@ -132,6 +164,7 @@ export class View {
         fullUnicode: true,
         title: "OPCUA CLI-Client",
       });
+    applyTheme(this.screen, options.theme ?? DARK_THEME, options.colorDepth ?? 24);
     // create the main area
     this.area1 = blessed.box({
       top: 0,
@@ -153,7 +186,6 @@ export class View {
     this.attributeList = this.install_attributeList();
     this.referenceList = this.install_referenceList();
     this.install_monitoredItemsWindow();
-    this.install_writeFormWindow();
     this.tree = this.install_address_space_explorer();
     this.install_filterFormWindow();
     this.logWindow = this.install_logWindow();
@@ -163,9 +195,16 @@ export class View {
       onSwitchFailed: (failure) => this.showConnectionRecovery(failure),
     });
     this.methodDialog = new MethodCallDialog(this.screen, this.model);
+    this.writeDialog = new WriteDialog(this.screen, this.model);
     this.valueInspector = new ValueInspector(this.screen, this.model);
+    this.monitoringDialog = new MonitoringDialog(this.screen, this.model);
     this.choicePrompt = new ChoicePrompt(this.screen);
     this.textPrompt = new TextPrompt(this.screen);
+    this.themePicker = new ThemePicker(this.screen, {
+      current: options.themeName ?? options.theme?.name ?? DARK_THEME.name,
+      terminalIsDark: options.terminalIsDark ?? true,
+      onChosen: (name) => options.saveTheme?.(name),
+    });
     this.namespaceTable = new NamespaceTable(this.screen, () => this.model.readNamespaces(), (nodeId) => void this._jumpToNode(nodeId));
     // a popup by default; docked ([d]) over the Attributes / References area
     this.serverPanel = new ServerPanel(
@@ -214,149 +253,6 @@ export class View {
     this.screen.render();
   }
 
-  install_writeFormWindow() {
-    this.writeForm = blessed.box({
-      parent: this.area1,
-      tags: true,
-      top: "50%",
-      left: w2 + "+1",
-      width: "60%-1",
-      height: "50%",
-      keys: true,
-      mouse: true,
-      label: " Write item ",
-      border: "line",
-      scrollbar: scrollbar,
-      noCellBorders: true,
-      style: { ...style },
-      align: "left",
-      hidden: true,
-    });
-
-    {
-      const form = blessed.form({
-        parent: this.writeForm,
-        width: "100%-2",
-        height: "100%-2",
-        top: 1,
-        left: 1,
-        keys: true,
-      });
-
-      blessed.text({
-        parent: form,
-        top: 0,
-        left: 0,
-        content: "VALUES (Comma separated for array):",
-      });
-
-      this.valuesToWriteElement = blessed.textbox({
-        parent: form,
-        name: "valuesToWrite",
-        top: 1,
-        left: 0,
-        height: "100%-2",
-        inputOnFocus: true,
-        mouse: false,
-        vi: false,
-        keys: false,
-        content: "",
-        border: {
-          type: "line",
-        },
-        focus: {
-          fg: "blue",
-        },
-      });
-
-      const padding = {
-        top: 0,
-        right: 2,
-        bottom: 0,
-        left: 2,
-      };
-      const buttonTop = "100%-1";
-      var submit = blessed.button({
-        parent: form,
-        name: "submit",
-        content: "Submit",
-        top: buttonTop,
-        left: 0,
-        shrink: true,
-        mouse: true,
-        padding,
-        style: {
-          bold: true,
-          fg: "white",
-          bg: "green",
-          focus: {
-            inverse: true,
-          },
-        },
-      });
-      submit.on("press", function () {
-        form.submit();
-      });
-
-      var closeForm = blessed.button({
-        parent: form,
-        name: "close",
-        content: "close",
-        top: buttonTop,
-        right: 0,
-        shrink: true,
-        mouse: true,
-        padding,
-        style: {
-          bold: true,
-          fg: "white",
-          bg: "red",
-          focus: {
-            inverse: true,
-          },
-        },
-      });
-      closeForm.on("press", () => {
-        this.writeForm.hide();
-        this.screen.render();
-      });
-
-      const writeResultMsg = blessed.text({
-        parent: form,
-        top: submit.top,
-        left: "center",
-        content: "",
-      });
-
-      form.on("submit", async (data: any) => {
-        const treeItem = this.tree.getSelectedItem();
-        if (treeItem.node) {
-          // check if it is an array
-          const dataValues = await this.model.readNode(treeItem.node);
-          let valuesToWrite = data.valuesToWrite;
-
-          if (dataValues && dataValues.value) {
-            if (dataValues.value.arrayType == VariantArrayType.Array) {
-              // since it is an array I will split by comma
-              valuesToWrite = valuesToWrite.split(",");
-            }
-          }
-
-          // send data to opc
-          const res = await this.model.writeNode(treeItem.node, valuesToWrite);
-          if (res.valueOf() == 0) {
-            writeResultMsg.setContent("Write successful");
-          } else {
-            writeResultMsg.setContent("Write error");
-          }
-          this.screen.render();
-        }
-      });
-    }
-
-    this.area1.append(this.writeForm);
-  }
-
   private matchNode(node: any, query: string): boolean {
     if (!node) return false;
     const q = query.toLowerCase();
@@ -388,7 +284,7 @@ export class View {
   private updateTreeHelp(searchActive: boolean = false): void {
     if (this.treeHelp) {
       if (searchActive) {
-        this.treeHelp.setContent(" [f] or [/]  {yellow-fg}Cycle:{/yellow-fg} [F3]/[S-F3]  {yellow-fg}Clear:{/yellow-fg} [Ctrl-U]  {yellow-fg}Node ID:{/yellow-fg} ns=/nsu=");
+        this.treeHelp.setContent(" [f] or [/]  {key-fg}Cycle:{/key-fg} [F3]/[S-F3]  {key-fg}Clear:{/key-fg} [Ctrl-U]  {key-fg}Node ID:{/key-fg} ns=/nsu=");
       } else {
         this.treeHelp.setContent(" [↑/↓] Nav  [→/+] Exp  [←/-] Coll  [f] Find  [m] Mon");
       }
@@ -405,34 +301,24 @@ export class View {
       width: 70,
       height: 22,
       border: "line",
-      label: " {bold}{cyan-fg}OPC UA Commander Help{/cyan-fg}{/bold} ",
+      label: " {bold}{title-fg}OPC UA Commander Help{/title-fg}{/bold} ",
       tags: true,
       style: {
         border: {
-          fg: "cyan",
+          fg: "popup",
         },
-        bg: "black",
-        fg: "white",
       },
       keys: true,
       vi: true,
       scrollable: true,
-      scrollbar: {
-        ch: " ",
-        track: {
-          bg: "cyan",
-        },
-        style: {
-          inverse: true,
-        },
-      },
+      scrollbar: scrollbar,
     });
 
     const helpText = `
- {bold}{yellow-fg}Global Shortcuts{/yellow-fg}{/bold}
+ {bold}{title-fg}Global Shortcuts{/title-fg}{/bold}
    {bold}Tab{/bold}       : Cycle Focus Forward
    {bold}Shift-Tab{/bold} : Cycle Focus Backward
-   {bold}w{/bold}         : Write Value
+   {bold}w{/bold}         : Write Value (structures and arrays too)
    {bold}k{/bold}         : Call Method
    {bold}s{/bold}         : Server view: ServerStatus, sessions, subscriptions, limits
                  (Enter opens ▸, Backspace back, g go to, d dock / popup)
@@ -443,41 +329,43 @@ export class View {
    {bold}]{/bold}         : History Forward
    {bold}h{/bold}         : Toggle Subtype Mode
    {bold}e{/bold}         : Endpoint Viewer (RSA / ECC / PQC security)
+   {bold}t{/bold}         : Theme: dark, light, btop themes (previewed as you move)
    {bold}i{/bold}         : Switch User (anonymous / user name / X509) on the open session
    {bold}q / x{/bold}     : Exit Application
 
- {bold}{yellow-fg}Tree Explorer{/yellow-fg}{/bold}
+ {bold}{title-fg}Tree Explorer{/title-fg}{/bold}
    {bold}↑ / ↓{/bold}     : Navigate Nodes
    {bold}→ / +{/bold}     : Expand Node
    {bold}← / -{/bold}     : Collapse Node
    {bold}f / /{/bold}     : Find / Filter Nodes
    {bold}m{/bold}         : Monitor Node (on an object: its variables)
 
-   {bold}{yellow-fg}Search Bar (when active){/yellow-fg}{/bold}
+   {bold}{title-fg}Search Bar (when active){/title-fg}{/bold}
      {bold}F3{/bold}        : Next Search Match
      {bold}Shift-F3{/bold}  : Previous Search Match
      {bold}Ctrl-U{/bold}    : Clear Search Input
      {bold}Enter{/bold}     : Locate Node ID (ns=/nsu=) or Close Search
      {bold}Escape{/bold}    : Cancel Search
 
- {bold}{yellow-fg}Monitored Items{/yellow-fg}{/bold}
+ {bold}{title-fg}Monitored Items{/title-fg}{/bold}
    {bold}Enter{/bold}     : Inspect Value (hex / text / base64 for ByteString)
+   {bold}p{/bold}         : Show and Change its Settings (sampling, queue, deadband, mode)
    {bold}u{/bold}         : Unmonitor Selected Item
 
- {bold}{yellow-fg}Endpoint Viewer{/yellow-fg}{/bold}
+ {bold}{title-fg}Endpoint Viewer{/title-fg}{/bold}
    {bold}Enter{/bold}     : Switch to the Selected Endpoint (y to confirm)
    {bold}l{/bold}         : Log the Command Line of the Endpoint
    {bold}c{/bold}         : Show Client Certificates
 
- {bold}{yellow-fg}Info Log Window{/yellow-fg}{/bold}
+ {bold}{title-fg}Info Log Window{/title-fg}{/bold}
    {bold}c{/bold}         : Clear Log
 
- {bold}{yellow-fg}References Window{/yellow-fg}{/bold}
+ {bold}{title-fg}References Window{/title-fg}{/bold}
    {bold}f{/bold}         : Show Forward References
    {bold}b{/bold}         : Show Backward References
    {bold}a{/bold}         : Show All References
 
- {yellow-fg}Press [Escape], [Enter], or [Space] to close this help window.{/yellow-fg}
+ {key-fg}Press [Escape], [Enter], or [Space] to close this help window.{/key-fg}
 `;
 
     const contentBox = blessed.box({
@@ -520,11 +408,11 @@ export class View {
   private performSearch(query: string, startIndex: number, direction: "down" | "up"): void {
     const matchIndex = this.findMatch(this.tree, query, startIndex, direction);
     if (matchIndex >= 0) {
-      this.filterInputElement.style.fg = "white";
+      this.filterInputElement.style.fg = "selectionText";
       this.tree.select(matchIndex);
       this.tree.scrollTo(matchIndex);
     } else {
-      this.filterInputElement.style.fg = "red";
+      this.filterInputElement.style.fg = "error";
     }
     this.screen.render();
   }
@@ -537,7 +425,7 @@ export class View {
       width: "40%-2",
       height: 1,
       style: {
-        bg: "blue",
+        bg: "selection",
       },
       hidden: true,
     });
@@ -550,8 +438,8 @@ export class View {
       height: 1,
       content: "Search:",
       style: {
-        bg: "blue",
-        fg: "yellow",
+        bg: "selection",
+        fg: "key",
         bold: true,
       },
     });
@@ -565,8 +453,8 @@ export class View {
       height: 1,
       inputOnFocus: true,
       style: {
-        bg: "blue",
-        fg: "white",
+        bg: "selection",
+        fg: "selectionText",
       },
     });
 
@@ -576,14 +464,14 @@ export class View {
         const isNodeIdPattern = /^(ns|nsi|nsu|s|i)=/i.test(query);
         if (query) {
           if (isNodeIdPattern) {
-            this.filterInputElement.style.fg = "yellow";
+            this.filterInputElement.style.fg = "warn";
             this.screen.render();
           } else {
-            this.filterInputElement.style.fg = "white";
+            this.filterInputElement.style.fg = "selectionText";
             this.performSearch(query, this.tree.getSelectedIndex(), "down");
           }
         } else {
-          this.filterInputElement.style.fg = "white";
+          this.filterInputElement.style.fg = "selectionText";
           this.screen.render();
         }
       });
@@ -595,7 +483,7 @@ export class View {
 
     this.filterInputElement.key(["C-u"], () => {
       this.filterInputElement.setValue("");
-      this.filterInputElement.style.fg = "white";
+      this.filterInputElement.style.fg = "selectionText";
       this.screen.render();
     });
 
@@ -604,7 +492,7 @@ export class View {
       const isNodeIdPattern = /^(ns|nsi|nsu|s|i)=/i.test(query);
 
       if (isNodeIdPattern) {
-        this.filterInputElement.style.fg = "yellow";
+        this.filterInputElement.style.fg = "warn";
         this.screen.render();
 
         try {
@@ -631,9 +519,9 @@ export class View {
           }
 
           await this.tree.expandPath(path);
-          this.filterInputElement.style.fg = "white";
+          this.filterInputElement.style.fg = "selectionText";
         } catch (err: any) {
-          this.filterInputElement.style.fg = "red";
+          this.filterInputElement.style.fg = "error";
           this.screen.render();
           console.log(chalk.red(`[GoTo] Error: ${err.message || err}`));
           return; // keep focus on search box in red state so they see the error
@@ -645,7 +533,7 @@ export class View {
 
     this.filterInputElement.on("blur", () => {
       this.filterForm.hide();
-      this.filterInputElement.style.fg = "white";
+      this.filterInputElement.style.fg = "selectionText";
       this.updateTreeHelp(false);
       this.screen.render();
     });
@@ -680,32 +568,40 @@ export class View {
   }
 
   install_monitoredItemsWindow() {
-    this.monitoredItemsList = blessed.listtable({
+    this.monitoredItemsList = blessed.list({
       parent: this.area1,
       tags: true,
       top: "50%",
       left: w2 + "+1",
       width: "60%-1",
       height: "50%",
+      padding: { top: 1, left: 0, right: 0, bottom: 0 }, // the names of the columns
       keys: true,
-      label: " Monitored Items ",
+      label: " {bold}{title-fg}Monitored Items{/title-fg}{/bold} ",
       border: "line",
       scrollbar: scrollbar,
-      noCellBorders: true,
-      // a listtable takes the selected row's style from style.cell.selected (style.selected is ignored)
-      style: {
-        ...style,
-        header: { fg: "cyan", bold: true },
-        cell: { selected: { ...SELECTED_UNFOCUSED } },
-      },
+      invertSelected: false, // the colours of the status and the gauge stay on the selected item
+      style: { ...panelStyle(), item: {}, selected: { ...SELECTED_UNFOCUSED } },
       align: "left",
     });
     this.area1.append(this.monitoredItemsList);
-    // the selected row stands out while the list has the keyboard, and stays visible (dimmer) when it has not
+    selectTwoLines(this.monitoredItemsList);
+    this.monitoredItemsHeader = blessed.text({
+      parent: this.area1,
+      top: "50%+1",
+      left: w2 + "+2",
+      width: "60%-3",
+      height: 1,
+      tags: true,
+    });
+    // the selected item stands out while the list has the keyboard, and stays visible (dimmer) when it has not
     const selectedStyle = (this.monitoredItemsList as any).style.selected;
     this.monitoredItemsList.on("focus", () => Object.assign(selectedStyle, SELECTED_FOCUSED));
     this.monitoredItemsList.on("blur", () => Object.assign(selectedStyle, SELECTED_UNFOCUSED));
-    // blessed lays the table out again on resize: fit the columns to the new width
+    // fit the columns to the new width
+    this.monitoredItemsList.on("select item", (_item: any, line: number) => {
+      this._monitoredSelection = this._monitoredShown[Math.floor(line / LINES_PER_ITEM)] ?? this._monitoredSelection;
+    });
     this.monitoredItemsList.on("resize", () => this._scheduleMonitoredRefresh(0));
 
     this.monitoredItemsHelp = blessed.text({
@@ -715,11 +611,7 @@ export class View {
       width: "60%-3",
       height: 1,
       tags: true,
-      content: " {yellow-fg}Actions:{/yellow-fg} [Enter] inspect value  [u] Unmonitor",
-      style: {
-        bg: "black",
-        fg: "white",
-      },
+      content: " {key-fg}Actions:{/key-fg} [Enter] inspect value  [p] settings  [u] Unmonitor",
       hidden: true,
     });
     this.area1.append(this.monitoredItemsHelp);
@@ -733,21 +625,18 @@ export class View {
       this.screen.render();
     });
 
+    const selectedNode = () => this.model.monitoredList()[Math.floor(((this.monitoredItemsList as any).selected ?? 0) / LINES_PER_ITEM)];
     this.monitoredItemsList.key(["enter"], () => {
-      // open the full value of the selected row (row 0 is the header)
-      const node = this.model.monitoredNodeAt(((this.monitoredItemsList as any).selected ?? 1) - 1);
-      if (node) {
-        this.valueInspector.open(node);
-      }
+      const node = selectedNode();
+      if (node) this.valueInspector.open(node);
     });
-
+    this.monitoredItemsList.key(["p"], () => {
+      const node = selectedNode();
+      if (node) this.monitoringDialog.open(node.nodeId.toString());
+    });
     this.monitoredItemsList.key(["u"], () => {
-      // unmonitor the row selected in the list (row 0 is the header)
-      const index = ((this.monitoredItemsList as any).selected ?? 1) - 1;
-      const nodeId = this.model.monitoredNodeIdAt(index);
-      if (nodeId) {
-        this.model.unmonitorNodeId(nodeId);
-      }
+      const node = selectedNode();
+      if (node) this.model.unmonitorNodeId(node.nodeId.toString());
     });
 
     // items added or removed: soon; values changed: a few times per second at most
@@ -777,15 +666,17 @@ export class View {
   private _refreshMonitoredList() {
     const list = this.monitoredItemsList as any;
     if (!list || list.detached) return;
-    const selectedNodeId = this.model.monitoredNodeIdAt((list.selected ?? 1) - 1);
-    const data = this.model.monitoredRows();
-    const rows = fitColumns(
-      [["Name", "NodeId", "Value", "Range"], ...data.map((row) => row.map((cell) => String(cell)))],
-      (list.width as number) || 80,
-      [12, 12, 16]
-    ).map((row) => row.map((cell) => blessed.escape(cell))); // braces in a name or a value must stay text
-    const index = selectedNodeId ? data.findIndex((row) => row[1] === selectedNodeId) : -1;
-    updateListTableRows(list, rows, index >= 0 ? index : undefined);
+    const nodes = this.model.monitoredList();
+    const { header, lines } = monitoredLines(nodes, Math.max(20, (Number(list.width) || 80) - 4));
+    this.monitoredItemsHeader.setContent(nodes.length ? " " + header : " {muted-fg}[m] on a variable or an object of the tree monitors it{/muted-fg}");
+    const interval = this.model.publishingInterval;
+    const about = [`${nodes.length}`, interval === undefined ? "" : `${interval} ms`, `${this.model.changeCount} changes`].filter(Boolean).join(" · ");
+    list.setLabel(` {bold}{title-fg}Monitored Items{/title-fg}{/bold} ${nodes.length ? `{muted-fg}${about}{/muted-fg} ` : ""}`);
+    // the cursor stays on its item when others come and go
+    const index = this._monitoredSelection ? nodes.findIndex((n) => n.nodeId.toString() === this._monitoredSelection) : -1;
+    updateLines(list, lines.map((line) => " " + line), index >= 0 ? index : undefined);
+    this._monitoredShown = nodes.map((n) => n.nodeId.toString());
+    this._monitoredSelection = this._monitoredShown[Math.floor((list.selected ?? 0) / LINES_PER_ITEM)];
     this.screen.render();
   }
 
@@ -797,7 +688,7 @@ export class View {
     const logWindow = blessed.list({
       parent: this.area2,
       tags: true,
-      label: " {bold}{cyan-fg}Info{/cyan-fg}{/bold} ",
+      label: " {bold}{title-fg}Info{/title-fg}{/bold} ",
       top: "top",
       left: "left",
       width: "100%",
@@ -805,16 +696,8 @@ export class View {
       keys: true,
       border: "line",
       scrollable: true,
-      scrollbar: {
-        ch: " ",
-        track: {
-          bg: "cyan",
-        },
-        style: {
-          inverse: true,
-        },
-      },
-      style: { ...style },
+      scrollbar: scrollbar,
+      style: panelStyle(),
     });
 
     this.area2.append(logWindow);
@@ -826,11 +709,7 @@ export class View {
       width: "100%-4",
       height: 1,
       tags: true,
-      content: " {yellow-fg}Actions:{/yellow-fg} [c] Clear",
-      style: {
-        bg: "black",
-        fg: "white",
-      },
+      content: " {key-fg}Actions:{/key-fg} [c] Clear",
       hidden: true,
     });
     this.area2.append(this.logWindowHelp);
@@ -874,7 +753,7 @@ export class View {
       height: 1,
       width: "shrink",
       tags: true,
-      content: ` ${securityBadgeTags(info.securityMode, info.securityPolicy)} {gray-fg}[e] endpoints{/gray-fg} `,
+      content: ` ${securityBadgeTags(info.securityMode, info.securityPolicy)} {muted-fg}[e] endpoints{/muted-fg} `,
     });
     this.area2.append(this.securityBadge);
     this._renderStatusBadge();
@@ -888,7 +767,7 @@ export class View {
     const info = this.model.getConnectionInfo();
     const state = this.model.connectionState;
     this.securityBadge.setContent(
-      ` ${connectionStatusTags(state)}  ${securityBadgeTags(info.securityMode, info.securityPolicy)}  {gray-fg}as{/gray-fg} {cyan-fg}${blessed.escape(this.model.currentUser)}{/cyan-fg} {gray-fg}[i] user  [e] endpoints{/gray-fg} `
+      ` ${connectionStatusTags(state)}  ${securityBadgeTags(info.securityMode, info.securityPolicy)}  {muted-fg}as{/muted-fg} {accent-fg}${blessed.escape(this.model.currentUser)}{/accent-fg} {muted-fg}[i] user  [e] endpoints{/muted-fg} `
     );
     // while reconnecting, the elapsed time counts up: redraw every second
     if (statusIsTicking(state) && !this._statusTicker) {
@@ -910,14 +789,13 @@ export class View {
       height: 2,
       keys: true,
       style: {
-        ...style,
+        ...panelStyle(),
         prefix: {
-          fg: "cyan",
+          fg: "key",
         },
       } as any,
-      //xx label: " {bold}{cyan-fg}Info{/cyan-fg}{/bold}",
+      //xx label: " {bold}{title-fg}Info{/title-fg}{/bold}",
       //xx border: "line",
-      bg: "cyan",
       commands: [],
       items: [],
       autoCommandKeys: true,
@@ -932,9 +810,12 @@ export class View {
         if (
           this.endpointViewer?.isOpen ||
           this.methodDialog?.isOpen ||
+          this.writeDialog?.isOpen ||
           this.valueInspector?.isOpen ||
+          this.monitoringDialog?.isOpen ||
           this.choicePrompt?.isOpen ||
           this.textPrompt?.isOpen ||
+          this.themePicker?.isOpen ||
           this.namespaceTable?.isOpen ||
           this.connectionRecovery?.isOpen ||
           this.screen.focused === this.filterInputElement
@@ -947,7 +828,7 @@ export class View {
       Endpoints: {
         keys: ["e"],
         callback: () => {
-          if (this.screen.focused === this.filterInputElement || this.methodDialog.isOpen || this.valueInspector.isOpen || this.connectionRecovery.isOpen) {
+          if (this.screen.focused === this.filterInputElement || this.methodDialog.isOpen || this.writeDialog.isOpen || this.valueInspector.isOpen || this.connectionRecovery.isOpen) {
             return;
           }
           if (this.endpointViewer.isOpen) {
@@ -985,6 +866,10 @@ export class View {
           }
         }),
       },
+      Theme: {
+        keys: ["t"],
+        callback: guard(() => this.themePicker.open()),
+      },
       User: {
         keys: ["i"],
         callback: guard(() => this._onSwitchUser()),
@@ -993,7 +878,7 @@ export class View {
         keys: ["k"],
         callback: guard(() => this._onCallMethodSelectedItem()),
       },
-      Reference: {
+      Refs: {
         keys: ["r"],
         callback: guard(() => this._toggleAttributeReference()),
       },
@@ -1001,7 +886,7 @@ export class View {
         keys: ["["],
         callback: guard(() => this._historyBack()),
       },
-      Forward: {
+      Fwd: {
         keys: ["]"],
         callback: guard(() => this._historyForward()),
       },
@@ -1020,9 +905,8 @@ export class View {
     this.tree = new Tree({
       parent: this.area1,
       tags: true,
-      fg: "green",
       //Xx keys: true,
-      label: " {bold}{cyan-fg}Address Space{/cyan-fg}{/bold} ",
+      label: " {bold}{title-fg}Address Space{/title-fg}{/bold} ",
       top: "top",
       left: "left",
       width: "40%",
@@ -1031,7 +915,7 @@ export class View {
       vi: true,
       mouse: true,
       border: "line",
-      style: { ...style },
+      style: panelStyle(),
       showNamespace: this.model.showNamespace,
     });
 
@@ -1066,10 +950,6 @@ export class View {
       height: 1,
       tags: true,
       content: "",
-      style: {
-        bg: "black",
-        fg: "white",
-      },
       hidden: false,
     });
     this.area1.append(this.treeHelp);
@@ -1172,15 +1052,16 @@ export class View {
   private install_referenceList(): blessed.Widgets.ListElement {
     this.referenceList = blessed.list({
       parent: this.area1,
-      label: " {bold}{cyan-fg}Reference List{/cyan-fg}{/bold} ",
+      label: " {bold}{title-fg}Reference List{/title-fg}{/bold} ",
       top: 0,
       tags: true,
       left: w2 + "+1",
       width: "60%-1",
       height: "50%",
       border: "line",
+      padding: { top: 1, left: 0, right: 0, bottom: 0 }, // the names of the columns
       scrollbar: scrollbar,
-      style: { ...style },
+      style: panelStyle(),
       align: "left",
       keys: true,
       hidden: true,
@@ -1194,11 +1075,7 @@ export class View {
       width: "60%-3",
       height: 1,
       tags: true,
-      content: " {yellow-fg}Filter:{/yellow-fg} [f] Forward  [b] Backward  [a] All",
-      style: {
-        bg: "black",
-        fg: "white",
-      },
+      content: " {key-fg}Filter:{/key-fg} [f] Forward  [b] Backward  [a] All",
       hidden: true,
     });
     this.area1.append(this.referenceListHelp);
@@ -1212,84 +1089,79 @@ export class View {
       this.screen.render();
     });
 
-    this.referenceList.on("select", (item: any, index: number) => {
-      const nodeIds = (this.referenceList as any)._nodeIds;
-      if (nodeIds && nodeIds[index]) {
-        this._jumpToNode(nodeIds[index]);
-      }
+    this.referenceListHeader = blessed.text({
+      parent: this.area1,
+      top: 1,
+      left: w2 + "+2",
+      width: "60%-3",
+      height: 1,
+      tags: true,
+      hidden: true,
     });
 
-    this.referenceList.key(["f"], () => {
-        this._referenceFilter = "forward";
-        const treeItem = this.tree.getSelectedItem();
-        if (treeItem && treeItem.node) {
-            this.fill_referencesRegion(treeItem.node.nodeId);
-        }
+    // the cursor steps over the titles of the groups, but shows the title above the first row of a group
+    const list = this.referenceList as any;
+    const select = list.select.bind(list);
+    list.select = (index: number) => {
+      const { nodeIds } = this._referenceLines;
+      if (nodeIds.length === 0 || nodeIds.length !== list.items.length) return select(index);
+      const line = landingLine(nodeIds, index, list.selected);
+      if (line > 0 && !nodeIds[line - 1]) list.scrollTo(line - 1);
+      select(line);
+    };
+
+    this.referenceList.on("select", (item: any, index: number) => {
+      const nodeId = this._referenceLines.nodeIds[index];
+      if (nodeId) this._jumpToNode(nodeId);
     });
-    this.referenceList.key(["b"], () => {
-        this._referenceFilter = "backward";
-        const treeItem = this.tree.getSelectedItem();
-        if (treeItem && treeItem.node) {
-            this.fill_referencesRegion(treeItem.node.nodeId);
-        }
-    });
-    this.referenceList.key(["a"], () => {
-        this._referenceFilter = "both";
-        const treeItem = this.tree.getSelectedItem();
-        if (treeItem && treeItem.node) {
-            this.fill_referencesRegion(treeItem.node.nodeId);
-        }
-    });
+    this.referenceList.on("resize", () => this._showReferences(false));
+
+    const filter = (key: string, value: "both" | "forward" | "backward") =>
+      this.referenceList.key([key], () => {
+        this._referenceFilter = value;
+        const nodeId = this.tree.getSelectedItem()?.node?.nodeId;
+        if (nodeId) void this.fill_referencesRegion(nodeId);
+      });
+    filter("f", "forward");
+    filter("b", "backward");
+    filter("a", "both");
 
     return this.referenceList;
   }
 
   private async fill_referencesRegion(nodeId: NodeId) {
+    const filling = ++this._referenceFilling;
     let references = await this.model.browseReferences(nodeId);
-    
-    // Filtering
-    if (this._referenceFilter === "forward") {
-        references = references.filter(r => r.isForward);
-    } else if (this._referenceFilter === "backward") {
-        references = references.filter(r => !r.isForward);
+    if (this._referenceFilter !== "both") {
+      references = references.filter((r) => r.isForward === (this._referenceFilter === "forward"));
     }
-
-    const enrichedReferences = await Promise.all(references.map(async (ref) => {
-      const direc = ref.isForward ? "->" : "<-";
-      const refTypeNodeId = NodeId.resolveNodeId(ref.referenceTypeId);
-      const refTypeName = await this.model.getBrowseNameMaybe(refTypeNodeId);
-      const target = ref.browseName.toString();
-      return { ref, direc, refTypeName, target };
-    }));
-
-    enrichedReferences.sort((a, b) => {
-      const cmpDirec = a.direc.localeCompare(b.direc);
-      if (cmpDirec !== 0) return cmpDirec;
-      const cmpRefType = a.refTypeName.localeCompare(b.refTypeName);
-      if (cmpRefType !== 0) return cmpRefType;
-      return a.target.localeCompare(b.target);
-    });
-
-    (this.referenceList as any)._nodeIds = enrichedReferences.map((item) => NodeId.resolveNodeId(item.ref.nodeId));
-
-    const items = enrichedReferences.map((item) => {
-      const ref = item.ref;
-      const ns = ref.nodeId.namespace;
-      const browseName = colorNamespace(ns, blessed.escape(item.target));
-      const nodeIdStr = chalk.grey(`(${ref.nodeId.toString()})`);
-      return ` ${item.direc} ${item.refTypeName} : ${browseName} ${nodeIdStr}`;
-    });
-    
-    const filterLabel = this._referenceFilter.toUpperCase();
-    this.referenceList.setLabel(` {bold}{cyan-fg}References [${filterLabel}]{/cyan-fg}{/bold} `);
-    this.referenceList.setItems(items as any);
+    const groups = await groupReferences(references, (id) => this.model.getBrowseNameMaybe(id));
+    if (filling !== this._referenceFilling) return; // another node was selected in the meantime
+    this._referenceGroups = groups;
+    this._showReferences(true);
     this.screen.render();
+  }
+
+  /** lay the references out for the width of the list; fromTop: other references, start at the first one */
+  private _showReferences(fromTop: boolean) {
+    const list = this.referenceList as any;
+    const selected = list.selected;
+    // the border, a column of space on the left and the scrollbar on the right
+    this._referenceLines = referenceLines(this._referenceGroups, Math.max(20, Number(list.width) - 4));
+    const { header, lines, nodeIds } = this._referenceLines;
+    const count = nodeIds.filter(Boolean).length;
+    const filterLabel = { both: "", forward: " → forward", backward: " ← backward" }[this._referenceFilter];
+    this.referenceList.setLabel(` {bold}{title-fg}References{/title-fg}{/bold} {accent-fg}${count}{/accent-fg}${filterLabel} `);
+    this.referenceListHeader.setContent(" " + header);
+    this.referenceList.setItems((lines.length ? lines.map((line) => " " + line) : [" {muted-fg}(none){/muted-fg}"]) as any);
+    list.select(0);
+    if (!fromTop) list.select(selected);
   }
 
   private install_attributeList(): blessed.Widgets.ListElement {
     this.attributeList = blessed.list({
       parent: this.area1,
-      label: " {bold}{cyan-fg}Attribute List{/cyan-fg}{/bold} ",
+      label: " {bold}{title-fg}Attribute List{/title-fg}{/bold} ",
       top: 0,
       tags: true,
       left: w2 + "+1",
@@ -1298,7 +1170,7 @@ export class View {
       border: "line",
       // noCellBorders: true,
       scrollbar: scrollbar,
-      style: { ...style },
+      style: panelStyle(),
       align: "left",
       keys: true,
     });
@@ -1319,7 +1191,6 @@ export class View {
     this.alarmBox = blessed.listtable({
       parent: this.area1,
       tags: true,
-      fg: "green",
       label: ALARM_LABEL,
       top: "top+6",
       left: "left+2",
@@ -1330,7 +1201,7 @@ export class View {
       scrollbar: scrollbar,
       noCellBorders: false,
       // a listtable takes the selected row's style from style.cell.selected
-      style: { ...style, header: { fg: "cyan", bold: true }, cell: { selected: { ...SELECTED_FOCUSED } } },
+      style: { ...panelStyle(), header: { fg: "title", bold: true }, cell: { selected: { ...SELECTED_FOCUSED } } },
       align: "left",
     });
     this.alarmBox.setData([ALARM_HEADERS]);
@@ -1375,7 +1246,7 @@ export class View {
     const ask = (action: AlarmAction) => () =>
       this.textPrompt.open({
         title: `${label[action].text[0].toUpperCase()}${label[action].text.slice(1)} ${name}`,
-        label: action === "comment" ? "Comment" : "Comment {gray-fg}(optional){/gray-fg}",
+        label: action === "comment" ? "Comment" : "Comment {muted-fg}(optional){/muted-fg}",
         required: action === "comment",
         submitLabel: label[action].text,
         onSubmit: (comment) => this._runAlarmAction(alarm, name, action, comment),
@@ -1384,10 +1255,10 @@ export class View {
     this.choicePrompt.open(
       "Alarm",
       [
-        `{bold}${blessed.escape(String(name))}{/bold}  ${state.active ? "{light-red-fg}active{/light-red-fg}" : "inactive"}` +
-          (state.hasAck ? `, ${state.acked ? "acknowledged" : "{yellow-fg}not acknowledged{/yellow-fg}"}` : "") +
-          (state.hasConfirm && state.acked ? `, ${state.confirmed ? "confirmed" : "{yellow-fg}not confirmed{/yellow-fg}"}` : ""),
-        `{gray-fg}${blessed.escape(message.replace(/\s+/g, " ").slice(0, 100))}{/gray-fg}`,
+        `{bold}${blessed.escape(String(name))}{/bold}  ${state.active ? "{error-fg}active{/error-fg}" : "inactive"}` +
+          (state.hasAck ? `, ${state.acked ? "acknowledged" : "{warn-fg}not acknowledged{/warn-fg}"}` : "") +
+          (state.hasConfirm && state.acked ? `, ${state.confirmed ? "confirmed" : "{warn-fg}not confirmed{/warn-fg}"}` : ""),
+        `{muted-fg}${blessed.escape(message.replace(/\s+/g, " ").slice(0, 100))}{/muted-fg}`,
       ],
       [...actions.map((action) => ({ key: label[action].key, label: label[action].text, run: ask(action) })), { key: "escape", label: "cancel" }]
     );
@@ -1399,14 +1270,14 @@ export class View {
       const status = await this.model.alarmAction(alarm, action, comment);
       if (status.isGood()) {
         console.log(chalk.green(`✔ ${name} ${done}`) + (comment ? ` - "${comment}"` : ""));
-        this.alarmBox?.setLabel(`${ALARM_LABEL} {green-fg}✔ ${blessed.escape(String(name))} ${done}{/green-fg} `);
+        this.alarmBox?.setLabel(`${ALARM_LABEL} {ok-fg}✔ ${blessed.escape(String(name))} ${done}{/ok-fg} `);
       } else {
         console.log(chalk.red(`✖ ${name} not ${done}: ${status.name}`) + chalk.gray(` ${status.description}`));
-        this.alarmBox?.setLabel(`${ALARM_LABEL} {red-fg}✖ ${blessed.escape(String(name))} not ${done}: ${status.name}{/red-fg} `);
+        this.alarmBox?.setLabel(`${ALARM_LABEL} {error-fg}✖ ${blessed.escape(String(name))} not ${done}: ${status.name}{/error-fg} `);
       }
     } catch (err) {
       console.log(chalk.red(`✖ ${name} not ${done}: ${(err as Error).message}`));
-      this.alarmBox?.setLabel(`${ALARM_LABEL} {red-fg}✖ not ${done}: ${blessed.escape((err as Error).message)}{/red-fg} `);
+      this.alarmBox?.setLabel(`${ALARM_LABEL} {error-fg}✖ not ${done}: ${blessed.escape((err as Error).message)}{/error-fg} `);
     }
     this.screen.render();
   }
@@ -1470,23 +1341,13 @@ export class View {
     await this.model.monitor_item(treeItem);
   }
   private async _onWriteSelectedItem() {
-    this.writeForm.show();
-    const treeItem = this.tree.getSelectedItem();
-    if (treeItem.node) {
-      const treeItemToUse = this.model.request_write_item(treeItem);
-      if (treeItemToUse) {
-        const value = await this.model.readNodeValue(treeItem.node);
-        if (value) {
-          this.valuesToWriteElement.setValue(value);
-        } else {
-          this.valuesToWriteElement.setValue("");
-        }
-        this.screen.render();
-        this.valuesToWriteElement.focus();
-        this.screen.render();
-      }
+    const node = this.tree.getSelectedItem()?.node;
+    if (!node) return;
+    if (node.nodeClass !== NodeClass.Variable) {
+      console.log(chalk.yellow(" [w] writes a value: select a Variable in the tree first (" + node.nodeId.toString() + " is not one)"));
       return;
     }
+    await this.writeDialog.open(node.nodeId, node.displayName);
   }
 
   private _onUnmonitoredSelectedItem() {
@@ -1607,10 +1468,15 @@ export class View {
       this.attributeList.hide();
       this.referenceList.show();
       this.referenceListHelp.show();
+      this.referenceListHeader.show();
       this.referenceList.focus();
+      // no node was selected yet, just the cursor of the tree on the first one
+      const nodeId = this.tree.getSelectedItem()?.node?.nodeId;
+      if (nodeId && this._referenceFilling === 0) void this.fill_referencesRegion(nodeId);
     } else {
       this.referenceList.hide();
       this.referenceListHelp.hide();
+      this.referenceListHeader.hide();
       this.attributeList.show();
       this.attributeList.focus();
     }

@@ -1,5 +1,5 @@
 /**
- * Width-safe text with blessed tags ("{red-fg}…{/red-fg}", "{bold}", "{open}"):
+ * Width-safe text with blessed tags ("{error-fg}…{/error-fg}", "{bold}", "{open}"):
  * a box wraps a line that is too long at a space of its own choosing, which
  * breaks columns and puts a lone word on a line. These helpers make every
  * line fit before the box sees it.
@@ -9,7 +9,7 @@ type Token = { tag: string } | { text: string };
 
 function tokens(line: string): Token[] {
   const out: Token[] = [];
-  const re = /\{(\/?[a-z0-9-]*)\}/g;
+  const re = /\{(\/?[\w-]*)\}/g;
   let last = 0;
   for (let m = re.exec(line); m; m = re.exec(line)) {
     if (m.index > last) out.push({ text: line.slice(last, m.index) });
@@ -43,7 +43,7 @@ export function wrapTagged(line: string, width: number, indent = ""): string[] {
   const closeAll = () => open.slice().reverse().map((t) => `{/${t}}`).join("");
   const reopen = () => open.map((t) => `{${t}}`).join("");
   const breakLine = () => {
-    lines.push((current + closeAll()).replace(/\s+((\{\/[a-z0-9-]*\})*)$/, "$1"));
+    lines.push((current + closeAll()).replace(/\s+((\{\/[\w-]*\})*)$/, "$1"));
     current = indent + reopen();
     used = [...indent].length;
   };

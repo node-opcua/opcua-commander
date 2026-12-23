@@ -69,13 +69,13 @@ export function layoutServerPanel(sections: PanelSection[], width: number, detai
       if (i > 0) cells.push({ text: "" });
       const title = truncate(section.title.toUpperCase(), columnWidth);
       const status = section.status ? `(${section.status})` : "";
-      const titleText = `{bold}{cyan-fg}${blessed.escape(title)}{/cyan-fg}{/bold}`;
+      const titleText = `{bold}{title-fg}${blessed.escape(title)}{/title-fg}{/bold}`;
       // the status after the title, or on its own line when both do not fit: never cut
       if (status && title.length + 1 + status.length <= columnWidth) {
-        cells.push({ text: `${titleText} {red-fg}${blessed.escape(status)}{/red-fg}` });
+        cells.push({ text: `${titleText} {error-fg}${blessed.escape(status)}{/error-fg}` });
       } else {
         cells.push({ text: titleText });
-        if (status) cells.push({ text: `{red-fg}${blessed.escape(truncate(status, columnWidth))}{/red-fg}` });
+        if (status) cells.push({ text: `{error-fg}${blessed.escape(truncate(status, columnWidth))}{/error-fg}` });
       }
       for (const field of section.fields) cells.push({ text: "", field });
     });
@@ -87,8 +87,8 @@ export function layoutServerPanel(sections: PanelSection[], width: number, detai
       const room = f.label ? columnWidth - labelWidth - 1 : columnWidth;
       const value = truncate(f.value, Math.max(4, room - (f.drill ? 2 : 0)));
       const painted = f.color ? `{${f.color}-fg}${blessed.escape(value)}{/${f.color}-fg}` : blessed.escape(value);
-      const arrow = f.drill ? " {cyan-fg}▸{/cyan-fg}" : "";
-      return { text: f.label ? `{gray-fg}${blessed.escape(label)}{/gray-fg} ${painted}${arrow}` : `${painted}${arrow}`, field: f };
+      const arrow = f.drill ? " {accent-fg}▸{/accent-fg}" : "";
+      return { text: f.label ? `{muted-fg}${blessed.escape(label)}{/muted-fg} ${painted}${arrow}` : `${painted}${arrow}`, field: f };
     });
   });
 
@@ -104,10 +104,10 @@ export function layoutServerPanel(sections: PanelSection[], width: number, detai
       const cell = cells[line];
       if (!cell) return " ".repeat(columnWidth);
       const visibleLength = [...cell.text.replace(/\{[^}]*\}/g, "")].length;
-      const text = cell.field && cell.field === selectedField ? `{inverse}${cell.text}{/inverse}` : cell.text;
-      return text + " ".repeat(Math.max(0, columnWidth - visibleLength));
+      const text = cell.text + " ".repeat(Math.max(0, columnWidth - visibleLength));
+      return cell.field && cell.field === selectedField ? `{selection-bg}${text}{/selection-bg}` : text;
     });
-    lines.push(parts.join(" {gray-fg}│{/gray-fg} ").replace(/\s+$/, ""));
+    lines.push(parts.join(" {muted-fg}│{/muted-fg} ").replace(/\s+$/, ""));
   }
   return { lines, selectable, hidden };
 }
