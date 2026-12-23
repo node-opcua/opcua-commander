@@ -1,13 +1,11 @@
+// Makes blessed work inside one bundled file: it changes node_modules/blessed before tsup runs.
+// - the widgets are required by name, so that the bundler can see them
+// - the terminal and font files are read from "usr", next to the bundle (see post-bundle.cjs)
+// The build stops here when a patch does not apply: the bundle would be built, and would not work.
 const fs = require('fs');
 const path = require('path');
 
-const widgetPath = path.join(process.cwd(), 'node_modules', 'blessed', 'lib', 'widget.js');
-if (!fs.existsSync(widgetPath)) {
-  console.error('Could not find blessed/lib/widget.js');
-  process.exit(1);
-}
-
-let source = fs.readFileSync(widgetPath, 'utf8');
+const root = path.join(process.cwd(), 'node_modules', 'blessed', 'lib');
 
 const classes = [
   'Node', 'Screen', 'Element', 'Box', 'Text', 'Line', 'ScrollableBox',
@@ -18,38 +16,39 @@ const classes = [
   'Image', 'ANSIImage', 'OverlayImage', 'Video', 'Layout'
 ];
 
-const replacements = classes.map(name => {
+const requires = classes.map(name => {
   const file = name.toLowerCase();
   return `widget['${name}'] = widget['${file}'] = require('./widgets/${file}');`;
 }).join('\n');
 
-const newSource = source.replace(/widget\.classes\.forEach\(function\(name\) \{[\s\S]+?\}\);/, replacements);
+// "from" is replaced; afterwards the file must contain "to", and nothing that matches "from"
+const patches = [
+  {
+    file: 'widget.js',
+    from: /widget\.classes\.forEach\(function\(name\) \{[\s\S]+?\}\);/g,
+    to: requires,
+  },
+  { file: 'tput.js', from: /__dirname \+ '\/\.\.\/usr/g, to: "__dirname + '/usr" },
+  { file: path.join('widgets', 'bigtext.js'), from: /__dirname \+ '\/\.\.\/\.\.\/usr/g, to: "__dirname + '/usr" },
+];
 
-if (source !== newSource) {
-  fs.writeFileSync(widgetPath, newSource);
-  console.log('Successfully patched blessed/lib/widget.js');
-} else {
-  console.log('blessed/lib/widget.js already patched or regex failed');
-}
-
-// Patch tput.js
-const tputPath = path.join(process.cwd(), 'node_modules', 'blessed', 'lib', 'tput.js');
-if (fs.existsSync(tputPath)) {
-  let tputSource = fs.readFileSync(tputPath, 'utf8');
-  const newTputSource = tputSource.replace(/__dirname \+ '\/\.\.\/usr/g, "__dirname + '/usr");
-  if (tputSource !== newTputSource) {
-    fs.writeFileSync(tputPath, newTputSource);
-    console.log('Successfully patched blessed/lib/tput.js');
+for (const { file, from, to } of patches) {
+  const name = path.join('blessed', 'lib', file);
+  const target = path.join(root, file);
+  if (!fs.existsSync(target)) {
+    console.error(`Cannot patch ${name}: the file does not exist. Run "npm ci" first.`);
+    process.exit(1);
   }
-}
-
-// Patch bigtext.js
-const bigtextPath = path.join(process.cwd(), 'node_modules', 'blessed', 'lib', 'widgets', 'bigtext.js');
-if (fs.existsSync(bigtextPath)) {
-  let bigtextSource = fs.readFileSync(bigtextPath, 'utf8');
-  const newBigtextSource = bigtextSource.replace(/__dirname \+ '\/\.\.\/\.\.\/usr/g, "__dirname + '/usr");
-  if (bigtextSource !== newBigtextSource) {
-    fs.writeFileSync(bigtextPath, newBigtextSource);
-    console.log('Successfully patched blessed/lib/widgets/bigtext.js');
+  const source = fs.readFileSync(target, 'utf8');
+  const patched = source.replace(from, () => to);
+  if (!patched.includes(to)) {
+    console.error(`Cannot patch ${name}: the code to replace was not found. Has blessed changed?`);
+    process.exit(1);
+  }
+  if (patched === source) {
+    console.log(`${name} is already patched`);
+  } else {
+    fs.writeFileSync(target, patched);
+    console.log(`Patched ${name}`);
   }
 }

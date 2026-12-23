@@ -1,2 +1,8 @@
 node_modules
 npm-debug.log
+.git
+dist
+bin/bundle.*
+bin/usr
+*.tgz
+*.tsbuildinfo

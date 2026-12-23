@@ -6,6 +6,11 @@ on:
       - master
       - main
   pull_request:
+  # publish.yml runs these tests before it publishes anything
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -30,7 +35,7 @@ jobs:
         run: node --version
 
       - name: Install deps
-        run: npm install
+        run: npm ci
 
       - name: Build
         run: npm run build
@@ -47,3 +52,16 @@ jobs:
           npm install --prefix "$dir" "$dir"/*.tgz
           test "$(ls "$dir/node_modules")" = "opcua-commander"
           "$dir/node_modules/.bin/opcua-commander" --help
+
+  # the image that the README explains how to build
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build . -t opcua-commander
+
+      - name: Start the application
+        run: docker run --rm opcua-commander --help

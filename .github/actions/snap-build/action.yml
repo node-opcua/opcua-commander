@@ -16,13 +16,11 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      run: npm install
+      run: npm ci
 
-    - name: Build and Bundle
+    - name: Build
       shell: bash
-      run: |
-        npm run build
-        npm run bundle
+      run: npm run build
 
     - name: Sync Snapcraft Version with package.json
       shell: bash
