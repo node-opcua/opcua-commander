@@ -95,20 +95,20 @@
 <text x="39.2" y="205.3" fill="#ffffff" textLength="176.4" lengthAdjust="spacingAndGlyphs" font-weight="700">ExclusiveLimitAlarmT…</text>
 <text x="224.0" y="205.3" fill="#ffffff" textLength="109.2" lengthAdjust="spacingAndGlyphs" font-weight="700">DrumLevelHigh</text>
 <text x="408.8" y="205.3" fill="#ffffff" textLength="75.6" lengthAdjust="spacingAndGlyphs" font-weight="700">4:Boiler1</text>
-<text x="492.8" y="205.3" fill="#ffffff" textLength="176.4" lengthAdjust="spacingAndGlyphs" font-weight="700">Condition is 94.817 …</text>
+<text x="492.8" y="205.3" fill="#ffffff" textLength="176.4" lengthAdjust="spacingAndGlyphs" font-weight="700">Condition is 94.818 …</text>
 <text x="677.6" y="205.3" fill="#ffffff" textLength="25.2" lengthAdjust="spacingAndGlyphs" font-weight="700">150</text>
 <text x="753.2" y="205.3" fill="#ffffff" textLength="235.2" lengthAdjust="spacingAndGlyphs" font-weight="700">active · acked · UNCONFIRMED</text>
 <text x="996.8" y="205.3" fill="#ffffff" textLength="184.8" lengthAdjust="spacingAndGlyphs" font-weight="700">feed valve throttled,…</text>
 <text x="39.2" y="223.3" fill="#d8dee6" textLength="176.4" lengthAdjust="spacingAndGlyphs">ExclusiveLimitAlarmT…</text>
 <text x="224.0" y="223.3" fill="#d392ff" textLength="176.4" lengthAdjust="spacingAndGlyphs">OutletTemperatureHigh</text>
 <text x="408.8" y="223.3" fill="#d8dee6" textLength="75.6" lengthAdjust="spacingAndGlyphs">4:Boiler1</text>
-<text x="492.8" y="223.3" fill="#d8dee6" textLength="176.4" lengthAdjust="spacingAndGlyphs">Condition is 82.022 …</text>
+<text x="492.8" y="223.3" fill="#d8dee6" textLength="176.4" lengthAdjust="spacingAndGlyphs">Condition is 82.011 …</text>
 <text x="677.6" y="223.3" fill="#d8dee6" textLength="25.2" lengthAdjust="spacingAndGlyphs">150</text>
 <text x="753.2" y="223.3" fill="#ff6e6e" textLength="134.4" lengthAdjust="spacingAndGlyphs">active · UNACKED</text>
 <text x="39.2" y="241.3" fill="#d8dee6" textLength="176.4" lengthAdjust="spacingAndGlyphs">ExclusiveLimitAlarmT…</text>
 <text x="224.0" y="241.3" fill="#d392ff" textLength="134.4" lengthAdjust="spacingAndGlyphs">SteamPressureLow</text>
 <text x="408.8" y="241.3" fill="#d8dee6" textLength="75.6" lengthAdjust="spacingAndGlyphs">4:Boiler1</text>
-<text x="492.8" y="241.3" fill="#d8dee6" textLength="176.4" lengthAdjust="spacingAndGlyphs">Condition is 6.538 a…</text>
+<text x="492.8" y="241.3" fill="#d8dee6" textLength="176.4" lengthAdjust="spacingAndGlyphs">Condition is 6.537 a…</text>
 <text x="677.6" y="241.3" fill="#d8dee6" textLength="25.2" lengthAdjust="spacingAndGlyphs">150</text>
 <text x="753.2" y="241.3" fill="#ff6e6e" textLength="134.4" lengthAdjust="spacingAndGlyphs">active · UNACKED</text>
 <text x="1206.8" y="331.3" fill="#5cc8f5" textLength="42.0" lengthAdjust="spacingAndGlyphs" font-weight="700">pling</text>
@@ -128,16 +128,16 @@
 <text x="543.2" y="511.3" fill="#8a97a8" textLength="92.4" lengthAdjust="spacingAndGlyphs">ns=4;i=1012</text>
 <text x="677.6" y="511.3" fill="#59d38c" textLength="50.4" lengthAdjust="spacingAndGlyphs">● Good</text>
 <text x="921.2" y="511.3" fill="#8a97a8" textLength="58.8" lengthAdjust="spacingAndGlyphs">0 … 100</text>
-<text x="1038.8" y="511.3" fill="#8a97a8" textLength="100.8" lengthAdjust="spacingAndGlyphs">12:46:31.487</text>
+<text x="1038.8" y="511.3" fill="#8a97a8" textLength="100.8" lengthAdjust="spacingAndGlyphs">23:12:47.091</text>
 <text x="1181.6" y="511.3" fill="#8a97a8" textLength="42.0" lengthAdjust="spacingAndGlyphs">queue</text>
 <text x="64.4" y="529.3" fill="#d8dee6">►</text>
 <text x="81.2" y="529.3" fill="#d392ff">o</text>
 <text x="106.4" y="529.3" fill="#d392ff" textLength="100.8" lengthAdjust="spacingAndGlyphs">[O] Conveyor</text>
 <text x="215.6" y="529.3" fill="#8a97a8" textLength="134.4" lengthAdjust="spacingAndGlyphs">[BaseObjectType]</text>
 <text x="543.2" y="529.3" fill="#d8dee6" textLength="67.2" lengthAdjust="spacingAndGlyphs">FlowRate</text>
-<text x="677.6" y="529.3" fill="#d8dee6" textLength="92.4" lengthAdjust="spacingAndGlyphs" font-weight="700">32.380 m³/h</text>
-<text x="912.8" y="529.3" fill="#4fd0dc" textLength="100.8" lengthAdjust="spacingAndGlyphs">▕██████▌   ▏</text>
-<text x="1038.8" y="529.3" fill="#d8dee6" textLength="201.6" lengthAdjust="spacingAndGlyphs">12:46:31.487     1000 ms</text>
+<text x="677.6" y="529.3" fill="#d8dee6" textLength="92.4" lengthAdjust="spacingAndGlyphs" font-weight="700">32.166 m³/h</text>
+<text x="912.8" y="529.3" fill="#4fd0dc" textLength="100.8" lengthAdjust="spacingAndGlyphs">▕██████▍   ▏</text>
+<text x="1038.8" y="529.3" fill="#d8dee6" textLength="201.6" lengthAdjust="spacingAndGlyphs">23:12:47.091     1000 ms</text>
 <text x="56.0" y="547.3" fill="#d8dee6">►</text>
 <text x="72.8" y="547.3" fill="#d8dee6">o</text>
 <text x="98.0" y="547.3" fill="#d8dee6" textLength="84.0" lengthAdjust="spacingAndGlyphs">[O] Server</text>
@@ -150,16 +150,16 @@
 <text x="904.4" y="601.3" fill="#8a97a8" textLength="16.8" lengthAdjust="spacingAndGlyphs">as</text>
 <text x="929.6" y="601.3" fill="#4fd0dc" textLength="117.6" lengthAdjust="spacingAndGlyphs">UserName admin</text>
 <text x="1055.6" y="601.3" fill="#8a97a8" textLength="193.2" lengthAdjust="spacingAndGlyphs">[i] user  [e] endpoints</text>
-<text x="30.8" y="619.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=4;i=1015  changed to  31.175</text>
-<text x="30.8" y="637.3" fill="#d8dee6" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=4;i=1018  changed to  41.251</text>
-<text x="30.8" y="655.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlueGasO2 ns=4;i=1021  changed to  3.682</text>
+<text x="30.8" y="619.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=4;i=1015  changed to  30.940</text>
+<text x="30.8" y="637.3" fill="#d8dee6" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=4;i=1018  changed to  40.935</text>
+<text x="30.8" y="655.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlueGasO2 ns=4;i=1021  changed to  3.676</text>
 <text x="22.4" y="673.3" fill="#d8dee6" textLength="588.0" lengthAdjust="spacingAndGlyphs">✔ DrumLevelHigh acknowledged - "feed valve throttled, checked on site"</text>
-<text x="30.8" y="691.3" fill="#d8dee6" textLength="420.0" lengthAdjust="spacingAndGlyphs">value  Temperature ns=4;i=1006  changed to  87.923</text>
-<text x="30.8" y="709.3" fill="#d8dee6" textLength="386.4" lengthAdjust="spacingAndGlyphs">value  Pressure ns=4;i=1009  changed to  6.154</text>
-<text x="30.8" y="727.3" fill="#d8dee6" textLength="369.6" lengthAdjust="spacingAndGlyphs">value  Level ns=4;i=1012  changed to  93.400</text>
-<text x="30.8" y="745.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=4;i=1015  changed to  32.380</text>
-<text x="30.8" y="763.3" fill="#d8dee6" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=4;i=1018  changed to  43.082</text>
-<text x="30.8" y="781.3" fill="#ffffff" textLength="394.8" lengthAdjust="spacingAndGlyphs" font-weight="700">value  FlueGasO2 ns=4;i=1021  changed to  3.700</text>
+<text x="30.8" y="691.3" fill="#d8dee6" textLength="420.0" lengthAdjust="spacingAndGlyphs">value  Temperature ns=4;i=1006  changed to  87.892</text>
+<text x="30.8" y="709.3" fill="#d8dee6" textLength="386.4" lengthAdjust="spacingAndGlyphs">value  Pressure ns=4;i=1009  changed to  6.173</text>
+<text x="30.8" y="727.3" fill="#d8dee6" textLength="369.6" lengthAdjust="spacingAndGlyphs">value  Level ns=4;i=1012  changed to  93.438</text>
+<text x="30.8" y="745.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=4;i=1015  changed to  32.166</text>
+<text x="30.8" y="763.3" fill="#d8dee6" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=4;i=1018  changed to  42.722</text>
+<text x="30.8" y="781.3" fill="#ffffff" textLength="394.8" lengthAdjust="spacingAndGlyphs" font-weight="700">value  FlueGasO2 ns=4;i=1021  changed to  3.699</text>
 <text x="30.8" y="817.3" fill="#f0c05a">e</text>
 <text x="39.2" y="817.3" fill="#d8dee6" textLength="84.0" lengthAdjust="spacingAndGlyphs">:Endpoints</text>
 <text x="156.8" y="817.3" fill="#f0c05a">?</text>

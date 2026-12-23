@@ -76,19 +76,19 @@
 <text x="64.4" y="169.3" fill="#8a97a8" textLength="100.8" lengthAdjust="spacingAndGlyphs">ServiceLevel</text>
 <text x="316.4" y="169.3" fill="#59d38c" textLength="201.6" lengthAdjust="spacingAndGlyphs">255  ▕████████▏  healthy</text>
 <text x="652.4" y="169.3" fill="#8a97a8" textLength="92.4" lengthAdjust="spacingAndGlyphs">(RoundTrip)</text>
-<text x="862.4" y="169.3" fill="#d8dee6" textLength="134.4" lengthAdjust="spacingAndGlyphs">6 ms at 12:46:28</text>
+<text x="862.4" y="169.3" fill="#d8dee6" textLength="134.4" lengthAdjust="spacingAndGlyphs">4 ms at 23:12:43</text>
 <text x="64.4" y="187.3" fill="#8a97a8" textLength="75.6" lengthAdjust="spacingAndGlyphs">StartTime</text>
-<text x="316.4" y="187.3" fill="#d8dee6" textLength="159.6" lengthAdjust="spacingAndGlyphs">2026-12-23 12:46:22</text>
+<text x="316.4" y="187.3" fill="#d8dee6" textLength="159.6" lengthAdjust="spacingAndGlyphs">2026-12-23 23:12:38</text>
 <text x="652.4" y="187.3" fill="#8a97a8" textLength="134.4" lengthAdjust="spacingAndGlyphs">(MonitoredItems)</text>
 <text x="862.4" y="187.3" fill="#d8dee6" textLength="16.8" lengthAdjust="spacingAndGlyphs">10</text>
 <text x="64.4" y="205.3" fill="#8a97a8" textLength="67.2" lengthAdjust="spacingAndGlyphs">(Uptime)</text>
-<text x="316.4" y="205.3" fill="#d8dee6" textLength="16.8" lengthAdjust="spacingAndGlyphs">6s</text>
+<text x="316.4" y="205.3" fill="#d8dee6" textLength="16.8" lengthAdjust="spacingAndGlyphs">5s</text>
 <text x="652.4" y="205.3" fill="#8a97a8" textLength="126.0" lengthAdjust="spacingAndGlyphs">(Reconnections)</text>
 <text x="862.4" y="205.3" fill="#d8dee6">0</text>
 <text x="64.4" y="223.3" fill="#8a97a8" textLength="92.4" lengthAdjust="spacingAndGlyphs">CurrentTime</text>
-<text x="316.4" y="223.3" fill="#d8dee6" textLength="67.2" lengthAdjust="spacingAndGlyphs">12:46:28</text>
+<text x="316.4" y="223.3" fill="#d8dee6" textLength="67.2" lengthAdjust="spacingAndGlyphs">23:12:44</text>
 <text x="652.4" y="223.3" fill="#8a97a8" textLength="75.6" lengthAdjust="spacingAndGlyphs">SessionId</text>
-<text x="862.4" y="223.3" fill="#d8dee6" textLength="336.0" lengthAdjust="spacingAndGlyphs">ns=1;g=41DA6084-2FDF-440F-C08C-151C96F9…</text>
+<text x="862.4" y="223.3" fill="#d8dee6" textLength="336.0" lengthAdjust="spacingAndGlyphs">ns=1;g=E43A6CDA-ED5D-A0C1-9B15-3EA926AB…</text>
 <text x="1206.8" y="223.3" fill="#4fd0dc">▸</text>
 <text x="64.4" y="241.3" fill="#8a97a8" textLength="109.2" lengthAdjust="spacingAndGlyphs">(ClockOffset)</text>
 <text x="316.4" y="241.3" fill="#d8dee6" textLength="50.4" lengthAdjust="spacingAndGlyphs">+0.0 s</text>
@@ -97,11 +97,11 @@
 <text x="64.4" y="259.3" fill="#8a97a8" textLength="159.6" lengthAdjust="spacingAndGlyphs">SecondsTillShutdown</text>
 <text x="316.4" y="259.3" fill="#d8dee6">0</text>
 <text x="652.4" y="259.3" fill="#8a97a8" textLength="84.0" lengthAdjust="spacingAndGlyphs">(Requests)</text>
-<text x="862.4" y="259.3" fill="#d8dee6" textLength="25.2" lengthAdjust="spacingAndGlyphs">138</text>
+<text x="862.4" y="259.3" fill="#d8dee6" textLength="25.2" lengthAdjust="spacingAndGlyphs">136</text>
 <text x="64.4" y="277.3" fill="#8a97a8" textLength="142.8" lengthAdjust="spacingAndGlyphs">RedundancySupport</text>
 <text x="316.4" y="277.3" fill="#d8dee6" textLength="33.6" lengthAdjust="spacingAndGlyphs">None</text>
 <text x="652.4" y="277.3" fill="#8a97a8" textLength="58.8" lengthAdjust="spacingAndGlyphs">(Bytes)</text>
-<text x="862.4" y="277.3" fill="#d8dee6" textLength="268.8" lengthAdjust="spacingAndGlyphs">sent 27.1 kB · received 149.9 kB</text>
+<text x="862.4" y="277.3" fill="#d8dee6" textLength="268.8" lengthAdjust="spacingAndGlyphs">sent 26.8 kB · received 149.7 kB</text>
 <text x="64.4" y="295.3" fill="#8a97a8" textLength="67.2" lengthAdjust="spacingAndGlyphs">Auditing</text>
 <text x="316.4" y="295.3" fill="#d8dee6" textLength="42.0" lengthAdjust="spacingAndGlyphs">false</text>
 <text x="652.4" y="313.3" fill="#5cc8f5" textLength="151.2" lengthAdjust="spacingAndGlyphs" font-weight="700">SERVERCAPABILITIES</text>
