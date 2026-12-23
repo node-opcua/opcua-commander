@@ -125,6 +125,7 @@ The view opens as a popup; **`d`** docks it beside the tree.
 | --- | --- |
 | **npm** | `npm install -g opcua-commander` |
 | **npx** (no install) | `npx opcua-commander -e opc.tcp://host:4840` |
+| **Homebrew** (macOS, Linux) | `brew install sterfive/tap/opcua-commander` |
 | **Snap** | `sudo snap install opcua-commander` |
 | **Docker** | `docker build . -t opcua-commander && docker run -it opcua-commander -e opc.tcp://host:4840` |
 | **From source** | `git clone https://github.com/node-opcua/opcua-commander.git && cd opcua-commander && npm install && npm run build && node bin/opcua-commander -e opc.tcp://host:4840` |
