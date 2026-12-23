@@ -1,0 +1,42 @@
+name: macOS (optional)
+
+# GitHub often has no macOS machine available: it cancels the job after 15 minutes
+# and marks the run as failed. In a workflow of its own, that does not change the result of CI.
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+
+jobs:
+  test:
+    # a failure here is shown on the job, and does not fail the run
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22.x, "lts/*"]
+
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: nodejs version
+        run: node --version
+
+      - name: Install deps
+        run: npm install
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
