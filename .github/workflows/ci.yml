@@ -37,3 +37,13 @@ jobs:
 
       - name: Test
         run: npm test
+
+      # everything is in the bundle: an installed app needs no other package
+      - name: Install and start the packed app
+        if: runner.os == 'Linux'
+        run: |
+          dir=$(mktemp -d)
+          npm pack --pack-destination "$dir"
+          npm install --prefix "$dir" "$dir"/*.tgz
+          test "$(ls "$dir/node_modules")" = "opcua-commander"
+          "$dir/node_modules/.bin/opcua-commander" --help

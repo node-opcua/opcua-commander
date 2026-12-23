@@ -60,28 +60,26 @@
   "bugs": {
     "url": "https://github.com/node-opcua/opcua-commander/issues"
   },
-  "dependencies": {
+  "devDependencies": {
+    "@types/blessed": "^0.1.27",
+    "@types/wordwrap": "^1.0.3",
+    "@vercel/ncc": "^0.45.1",
     "blessed": "^0.1.81",
     "chalk": "^5.6.2",
     "cli-truncate": "2.1.0",
     "commander": "^15.1.0",
+    "es-abstract": "^1.24.2",
+    "node-opcua": "^2.198.2",
     "node-opcua-certificate-manager": "^2.198.2",
     "node-opcua-client": "^2.198.2",
     "node-opcua-crypto": "^6.8.1",
     "node-opcua-pki": "^7.4.2",
     "node-opcua-security-ecc": "^2.198.2",
     "proper-lockfile": "^4.1.2",
-    "wordwrap": "^1.0.0"
-  },
-  "devDependencies": {
-    "@types/blessed": "^0.1.27",
-    "@types/wordwrap": "^1.0.3",
-    "@vercel/ncc": "^0.45.1",
-    "es-abstract": "^1.24.2",
-    "node-opcua": "^2.198.2",
     "source-map-support": "^0.5.21",
     "tsup": "^9.0.0",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wordwrap": "^1.0.0"
   }
 }
