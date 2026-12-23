@@ -82,5 +82,48 @@ jobs:
           snap: ${{ steps.build.outputs.snap }}
           release: stable
 
+  # Points sterfive/tap/opcua-commander at the version just published on npm.
+  # HOMEBREW_TAP_TOKEN: a token that can write the contents of sterfive/homebrew-tap, and nothing else.
+  publish-homebrew:
+    needs: publish
+    # stable releases only: a version such as 1.5.0-rc.1 stays out of the tap
+    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency: publish-homebrew
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
+      - name: Check the tap token
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::error::The secret HOMEBREW_TAP_TOKEN is not set: the Homebrew formula was not updated."
+            exit 1
+          fi
 
+      - name: Checkout the tap
+        uses: actions/checkout@v4
+        with:
+          repository: sterfive/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Update the formula
+        run: ./scripts/update-homebrew-formula.sh "${GITHUB_REF_NAME#v}" homebrew-tap/Formula/opcua-commander.rb
+
+      - name: Push the formula
+        working-directory: homebrew-tap
+        run: |
+          if git diff --quiet; then
+            echo "Nothing to update."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "opcua-commander ${GITHUB_REF_NAME#v}"
+          git pull --rebase
+          git push
