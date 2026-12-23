@@ -63,7 +63,6 @@
   "dependencies": {
     "blessed": "^0.1.81",
     "chalk": "^5.6.2",
-    "check-node-version": "4.2.1",
     "cli-truncate": "2.1.0",
     "commander": "^15.1.0",
     "node-opcua-certificate-manager": "^2.197.0",

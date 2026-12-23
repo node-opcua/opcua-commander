@@ -1,7 +1,6 @@
 /* eslint no-console: off , no-process-exit: off*/
 import "./blessed-shim.js";
 import "./blessed-terminfo-fix.js";
-import { promisify } from "util";
 import chalk from "chalk";
 import { Model, makeUserIdentity } from "./model/model.js";
 import { View } from "./view/view.js";
@@ -13,27 +12,10 @@ import { chooseSecureEndpoint, discoverEndpoints, findMatchingEndpoint } from ".
 import { chalkPainter, endpointRow, maxSecurityLevel, renderEndpointReport } from "./view/endpoint_format.js";
 import { version } from "./version.js";
 
-import check from "check-node-version";
 import { program } from "./commander_setup.js";
-
-async function check_nodejs() {
-  try {
-    const result: any = await promisify(check as any)({ node: ">=12" });
-    if (result.isSatisfied) {
-      return;
-    }
-    console.log(chalk.red("Your nodejs version is too old: " + result.versions.node.version));
-    console.log(chalk.red("Please upgrade to nodejs >= 12"));
-    process.exit(1);
-  } catch (err) {
-    //
-  }
-}
-
 
 async function main() {
   initLogger();
-  await check_nodejs();
 
   program.version(version);
   program.parse(process.argv);
