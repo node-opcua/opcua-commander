@@ -11,8 +11,7 @@ import { makeCertificate } from "./make_certificate.js";
 import { describePolicy, EndpointFamily, policyShortName, resolveSecuritySettings, securityModeName } from "./security/security.js";
 import { chooseSecureEndpoint, discoverEndpoints, findMatchingEndpoint } from "./model/endpoints.js";
 import { chalkPainter, endpointRow, maxSecurityLevel, renderEndpointReport } from "./view/endpoint_format.js";
-
-const version = "0.40.0";
+import { version } from "./version.js";
 
 import check from "check-node-version";
 import { program } from "./commander_setup.js";
