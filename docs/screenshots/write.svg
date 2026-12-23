@@ -152,7 +152,7 @@
 <text x="106.4" y="385.3" fill="#d392ff" textLength="25.2" lengthAdjust="spacingAndGlyphs">[M]</text>
 <text x="207.2" y="385.3" fill="#d8dee6" textLength="75.6" lengthAdjust="spacingAndGlyphs">Timestamp</text>
 <text x="400.4" y="385.3" fill="#8a97a8" textLength="58.8" lengthAdjust="spacingAndGlyphs">UtcTime</text>
-<text x="551.6" y="385.3" fill="#d8dee6" textLength="201.6" lengthAdjust="spacingAndGlyphs">2026-12-23T11:46:22.509Z</text>
+<text x="551.6" y="385.3" fill="#d8dee6" textLength="201.6" lengthAdjust="spacingAndGlyphs">2026-12-23T22:12:38.301Z</text>
 <text x="1148.0" y="385.3" fill="#d8dee6" textLength="50.4" lengthAdjust="spacingAndGlyphs">000 ms</text>
 <text x="72.8" y="403.3" fill="#d8dee6">►</text>
 <text x="106.4" y="403.3" fill="#d392ff" textLength="25.2" lengthAdjust="spacingAndGlyphs">[V]</text>
@@ -197,7 +197,7 @@
 <text x="106.4" y="511.3" fill="#d392ff" textLength="25.2" lengthAdjust="spacingAndGlyphs">[O]</text>
 <text x="240.8" y="511.3" fill="#d8dee6" textLength="75.6" lengthAdjust="spacingAndGlyphs">Timestamp</text>
 <text x="400.4" y="511.3" fill="#8a97a8" textLength="58.8" lengthAdjust="spacingAndGlyphs">UtcTime</text>
-<text x="551.6" y="511.3" fill="#d8dee6" textLength="201.6" lengthAdjust="spacingAndGlyphs">2026-12-23T11:46:22.509Z</text>
+<text x="551.6" y="511.3" fill="#d8dee6" textLength="201.6" lengthAdjust="spacingAndGlyphs">2026-12-23T22:12:38.301Z</text>
 <text x="1148.0" y="511.3" fill="#8a97a8" textLength="67.2" lengthAdjust="spacingAndGlyphs">ueue 100</text>
 <text x="72.8" y="529.3" fill="#59d38c">▼</text>
 <text x="106.4" y="529.3" fill="#d392ff" textLength="25.2" lengthAdjust="spacingAndGlyphs">[O]</text>
@@ -210,7 +210,7 @@
 <text x="207.2" y="547.3" fill="#d8dee6" textLength="42.0" lengthAdjust="spacingAndGlyphs">▸ [1]</text>
 <text x="400.4" y="547.3" fill="#8a97a8" textLength="100.8" lengthAdjust="spacingAndGlyphs">RfidSighting</text>
 <text x="551.6" y="547.3" fill="#8a97a8" textLength="67.2" lengthAdjust="spacingAndGlyphs">4 fields</text>
-<text x="635.6" y="547.3" fill="#8a97a8" textLength="462.0" lengthAdjust="spacingAndGlyphs">{ Antenna: 2, Strength: -58, Timestamp: 2026-12-23T11:…</text>
+<text x="635.6" y="547.3" fill="#8a97a8" textLength="462.0" lengthAdjust="spacingAndGlyphs">{ Antenna: 2, Strength: -58, Timestamp: 2026-12-23T22:…</text>
 <text x="156.8" y="565.3" fill="#8a97a8" textLength="252.0" lengthAdjust="spacingAndGlyphs">Int32 -2147483648 … 2147483647</text>
 <text x="156.8" y="583.3" fill="#8a97a8" textLength="764.4" lengthAdjust="spacingAndGlyphs">the entire Value attribute is written: a change made meanwhile on the server is overwritten</text>
 <text x="39.2" y="601.3" fill="#5cc8f5" textLength="33.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Info</text>
@@ -226,13 +226,13 @@
 <text x="602.0" y="637.3" fill="#f0c05a" textLength="25.2" lengthAdjust="spacingAndGlyphs">Esc</text>
 <text x="635.6" y="637.3" fill="#d8dee6" textLength="42.0" lengthAdjust="spacingAndGlyphs">close</text>
 <text x="30.8" y="655.3" fill="#d8dee6" textLength="109.2" lengthAdjust="spacingAndGlyphs">value  ValveO</text>
-<text x="30.8" y="673.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlueGasO2 ns=4;i=1021  changed to  3.502</text>
-<text x="30.8" y="691.3" fill="#d8dee6" textLength="420.0" lengthAdjust="spacingAndGlyphs">value  Temperature ns=4;i=1006  changed to  86.760</text>
-<text x="30.8" y="709.3" fill="#d8dee6" textLength="386.4" lengthAdjust="spacingAndGlyphs">value  Pressure ns=4;i=1009  changed to  5.808</text>
-<text x="30.8" y="727.3" fill="#d8dee6" textLength="369.6" lengthAdjust="spacingAndGlyphs">value  Level ns=4;i=1012  changed to  92.367</text>
-<text x="30.8" y="745.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=4;i=1015  changed to  32.619</text>
-<text x="30.8" y="763.3" fill="#d8dee6" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=4;i=1018  changed to  53.005</text>
-<text x="30.8" y="781.3" fill="#ffffff" textLength="394.8" lengthAdjust="spacingAndGlyphs" font-weight="700">value  FlueGasO2 ns=4;i=1021  changed to  3.410</text>
+<text x="30.8" y="673.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlueGasO2 ns=4;i=1021  changed to  3.428</text>
+<text x="30.8" y="691.3" fill="#d8dee6" textLength="420.0" lengthAdjust="spacingAndGlyphs">value  Temperature ns=4;i=1006  changed to  86.753</text>
+<text x="30.8" y="709.3" fill="#d8dee6" textLength="386.4" lengthAdjust="spacingAndGlyphs">value  Pressure ns=4;i=1009  changed to  5.800</text>
+<text x="30.8" y="727.3" fill="#d8dee6" textLength="369.6" lengthAdjust="spacingAndGlyphs">value  Level ns=4;i=1012  changed to  92.208</text>
+<text x="30.8" y="745.3" fill="#d8dee6" textLength="394.8" lengthAdjust="spacingAndGlyphs">value  FlowRate ns=4;i=1015  changed to  31.683</text>
+<text x="30.8" y="763.3" fill="#d8dee6" textLength="428.4" lengthAdjust="spacingAndGlyphs">value  ValveOpening ns=4;i=1018  changed to  54.273</text>
+<text x="30.8" y="781.3" fill="#ffffff" textLength="394.8" lengthAdjust="spacingAndGlyphs" font-weight="700">value  FlueGasO2 ns=4;i=1021  changed to  3.334</text>
 <text x="30.8" y="817.3" fill="#f0c05a">e</text>
 <text x="39.2" y="817.3" fill="#d8dee6" textLength="84.0" lengthAdjust="spacingAndGlyphs">:Endpoints</text>
 <text x="156.8" y="817.3" fill="#f0c05a">?</text>

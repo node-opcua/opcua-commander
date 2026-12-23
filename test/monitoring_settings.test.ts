@@ -196,7 +196,7 @@ describe("changing a monitored item on a server", () => {
     const press = presser(screen);
     const shown = () => (screen.render(), screenText(screen));
     dialog.open(ids.temperature.toString());
-    expect(shown()).toMatch(/SubscriptionId \d+ +PublishingInterval 500 ms/);
+    expect(shown()).toMatch(/SubscriptionId \d+ +PublishingInterval 1000 ms/);
     await until(() => shown().includes("every 100 ms at best"), "the minimum sampling interval");
     // the first key replaces the text of the field
     for (const c of "abc") press(c);
@@ -234,7 +234,7 @@ describe("changing a monitored item on a server", () => {
     const press = presser(screen);
     const shown = () => (screen.render(), screenText(screen));
     view._refreshMonitoredList();
-    expect(shown()).toMatch(/Monitored Items 2 · 500 ms · \d+ changes/);
+    expect(shown()).toMatch(/Monitored Items 2 · 1000 ms · \d+ changes/);
     const list = view.monitoredItemsList;
     list.focus();
     expect(list.selected).toBe(0);

@@ -668,7 +668,14 @@ export class View {
     if (!list || list.detached) return;
     const nodes = this.model.monitoredList();
     const { header, lines } = monitoredLines(nodes, Math.max(20, (Number(list.width) || 80) - 4));
-    this.monitoredItemsHeader.setContent(nodes.length ? " " + header : " {muted-fg}[m] on a variable or an object of the tree monitors it{/muted-fg}");
+    const failure = this.model.subscriptionFailure;
+    this.monitoredItemsHeader.setContent(
+      nodes.length
+        ? " " + header
+        : failure
+          ? ` {error-fg}✖ no subscription: ${blessed.escape(failure)}{/error-fg} {muted-fg}· [m] tries again{/muted-fg}`
+          : " {muted-fg}[m] on a variable or an object of the tree monitors it{/muted-fg}"
+    );
     const interval = this.model.publishingInterval;
     const about = [`${nodes.length}`, interval === undefined ? "" : `${interval} ms`, `${this.model.changeCount} changes`].filter(Boolean).join(" · ");
     list.setLabel(` {bold}{title-fg}Monitored Items{/title-fg}{/bold} ${nodes.length ? `{muted-fg}${about}{/muted-fg} ` : ""}`);
@@ -1185,6 +1192,7 @@ export class View {
     if (this.alarmBox) {
       this.alarmBox.show();
       this.alarmBox.focus();
+      void this._startAlarms();
       return;
     }
 
@@ -1207,11 +1215,19 @@ export class View {
     this.alarmBox.setData([ALARM_HEADERS]);
     keepLabelAboveJunctions(this.alarmBox);
 
-    this.model.installAlarmMonitoring();
+    void this._startAlarms();
     this.model.on("alarmChanged", () => void this._refreshAlarmBox());
     this.alarmBox.key(["enter"], () => void this._onAlarmAction());
     this.alarmBox.on("resize", () => void this._refreshAlarmBox());
     this.alarmBox.focus();
+  }
+
+  /** follow the alarms; when the server refuses, the panel says why, and opening it again tries again */
+  private async _startAlarms() {
+    const ok = await this.model.installAlarmMonitoring();
+    const reason = this.model.subscriptionFailure ?? "see the log";
+    this.alarmBox?.setLabel(ok ? ALARM_LABEL : `${ALARM_LABEL} {error-fg}✖ no alarms: ${blessed.escape(reason)}{/error-fg} `);
+    this.screen.render();
   }
 
   /** [i]: re-activate the session as another user */
