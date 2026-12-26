@@ -77,6 +77,14 @@ import { EngineeringInfo, formatRangeCell, formatScalar, formatValueCell, withUn
 
 const HAS_PROPERTY = resolveNodeId("HasProperty");
 
+/** the status code of a refusal ("BadTooManySubscriptions"), or the message when it has none */
+const refusalReason = (err: unknown): string => {
+  const { message } = err as Error;
+  return /\bBad\w+/.exec(message)?.[0] ?? message;
+};
+const explainRefusal = (reason: string): string =>
+  reason === "BadTooManySubscriptions" ? `${reason} (the server has no subscription left: its clients use them all)` : reason;
+
 /** the width of the Value column of the Monitored Items list */
 const MONITORED_VALUE_WIDTH = 40;
 import { buildEndpointReport, discoverEndpoints, EndpointReport } from "./endpoints.js";
@@ -339,6 +347,9 @@ export class Model extends EventEmitter {
   private client?: OPCUAClient;
   private session?: ClientSession;
   private subscription?: ClientSubscription;
+  private subscriptionRequest?: Promise<ClientSubscription | undefined>;
+  /** why there is no subscription, as the server says it (BadTooManySubscriptions, …) */
+  public subscriptionFailure?: string;
   private userIdentity: UserIdentityInfo = { type: UserTokenType.Anonymous };
   public verbose: boolean = false;
   private endpointUrl: string = "";
@@ -352,6 +363,11 @@ export class Model extends EventEmitter {
   /** the value changes received since the subscription was created */
   public changeCount = 0;
   private clientAlarms: ClientAlarmList = new ClientAlarmList();
+  /** the alarms were asked for once: they are followed again on each new session */
+  private alarmsWanted = false;
+  private alarmsRequest?: { session: ClientSession; done: Promise<boolean> };
+  /** why the alarms are not followed, as the server says it */
+  public alarmsFailure?: string;
   private enumDefinitionCache: Map<string, Map<number, string> | null> = new Map();
   private typeNameCache: Map<string, string> = new Map();
   private dataTypesOf?: { session: ClientSession; types: DataTypes };
@@ -491,8 +507,20 @@ export class Model extends EventEmitter {
       }
     });
   }
-  public async create_subscription() {
-    if (!this.session) {
+  /**
+   * The subscription of the monitored items and of the server view, created when
+   * there is none yet. A server that refused it is asked again at the next call.
+   */
+  public async create_subscription(): Promise<ClientSubscription | undefined> {
+    if (this.subscription) return this.subscription;
+    // several callers at once share one request
+    this.subscriptionRequest ??= this.requestSubscription().finally(() => (this.subscriptionRequest = undefined));
+    return this.subscriptionRequest;
+  }
+
+  private async requestSubscription(): Promise<ClientSubscription | undefined> {
+    const session = this.session;
+    if (!session) {
       throw new Error("Invalid Session");
     }
     const parameters = {
@@ -504,12 +532,19 @@ export class Model extends EventEmitter {
       priority: 10,
     };
     try {
-      this.subscription = await this.session.createSubscription2(parameters);
+      const subscription = await session.createSubscription2(parameters);
+      if (session !== this.session) return undefined; // disconnected meanwhile: it went with its session
+      this.subscription = subscription;
+      this.subscriptionFailure = undefined;
       this.changeCount = 0;
       console.log("subscription created");
     } catch (err) {
-      console.log("Cannot create subscription");
+      if (session !== this.session) return undefined;
+      this.subscriptionFailure = refusalReason(err);
+      console.log("Cannot create subscription:", explainRefusal(this.subscriptionFailure));
     }
+    this.emit("monitoredItemListUpdated", this.monitoredItemsListData);
+    return this.subscription;
   }
 
   public async doConnect(endpointUrl: string, userIdentity: UserIdentityInfo): Promise<ConnectResult> {
@@ -611,6 +646,7 @@ export class Model extends EventEmitter {
     if (!result.ok) {
       return result;
     }
+    if (this.alarmsWanted) await this.installAlarmMonitoring();
     const nodes = this.nodesToRestore;
     this.nodesToRestore = [];
     for (const node of nodes) {
@@ -831,6 +867,10 @@ export class Model extends EventEmitter {
       const session = this.session;
       this.session = undefined;
       this.subscription = undefined;
+      this.subscriptionRequest = undefined;
+      this.subscriptionFailure = undefined;
+      this.alarmsRequest = undefined;
+      this.alarmsFailure = undefined;
       await session.close().catch(() => undefined);
     }
     await this.client?.disconnect();
@@ -888,7 +928,9 @@ export class Model extends EventEmitter {
     return await extractBrowsePath(this.session!, nodeId);
   }
   public async monitor_item(treeItem: TreeItem) {
-    if (!this.subscription || !this.session) return;
+    if (!this.session) return;
+    const subscription = await this.create_subscription();
+    if (!subscription || !this.session) return;
     const node = treeItem.node;
     const key = node.nodeId.toString();
     if (this.monitoredNodes.has(key)) return;
@@ -915,7 +957,7 @@ export class Model extends EventEmitter {
     }
 
     const monitoring: MonitoringSettings = { ...DEFAULT_MONITORING_SETTINGS, ...node.monitoring };
-    this.subscription.monitor(
+    subscription.monitor(
       {
         nodeId: node.nodeId,
         attributeId: AttributeIds.Value,
@@ -995,15 +1037,43 @@ export class Model extends EventEmitter {
     return true;
   }
 
-  public async installAlarmMonitoring() {
-    if (!this.session) {
-      return;
+  /**
+   * Follow the alarms of the server, and again on each new session. Never throws:
+   * false when the server refused (`alarmsFailure` says why); the next call tries again.
+   */
+  public async installAlarmMonitoring(): Promise<boolean> {
+    this.alarmsWanted = true;
+    const session = this.session;
+    if (!session) return false;
+    if (this.alarmsRequest?.session !== session) this.alarmsRequest = { session, done: this.followAlarms(session) };
+    return this.alarmsRequest.done;
+  }
+
+  private async followAlarms(session: ClientSession): Promise<boolean> {
+    try {
+      const alarms = await installAlarmMonitoring(session);
+      if (session !== this.session) return false; // disconnected meanwhile
+      this.alarmsFailure = undefined;
+      this.clientAlarms = alarms;
+      alarms.on("alarmChanged", () => {
+        if (alarms !== this.clientAlarms) return;
+        alarms.purgeUnusedAlarms();
+        this.emit("alarmChanged", alarms);
+      });
+      this.emit("alarmChanged", alarms); // the alarms of the previous session are gone
+      return true;
+    } catch (err) {
+      // node-opcua keeps its unfinished list on the session, and would return it, for ever empty, to the next call
+      const unfinished = session as any;
+      await unfinished.$subscriptionForAlarmList?.terminate().catch(() => undefined);
+      unfinished.$subscriptionForAlarmList = unfinished.$clientAlarmList = undefined;
+      if (session !== this.session) return false;
+      this.alarmsRequest = undefined;
+      this.alarmsFailure = refusalReason(err);
+      console.log("Cannot follow the alarms:", explainRefusal(this.alarmsFailure));
+      this.emit("alarmChanged", this.clientAlarms); // the panel says why
+      return false;
     }
-    this.clientAlarms = await installAlarmMonitoring(this.session);
-    this.clientAlarms.on("alarmChanged", () => {
-      this.clientAlarms.purgeUnusedAlarms();
-      this.emit("alarmChanged", this.clientAlarms);
-    });
   }
 
   /** the user the session runs as: "Anonymous", "UserName operator", "X509 certificate" */
@@ -1077,8 +1147,9 @@ export class Model extends EventEmitter {
 
   /** follow the server status and diagnostics while the server panel is open; resolves with a stop function */
   public async watchServer(onChange: (name: ServerVariable, value: any) => void): Promise<() => Promise<void>> {
-    if (!this.subscription) return async () => undefined;
-    return await watchServerVariables(this.subscription, onChange);
+    const subscription = this.session && (await this.create_subscription());
+    if (!subscription) return async () => undefined;
+    return await watchServerVariables(subscription, onChange);
   }
 
   /** what this client did on the connection, for the server panel */
