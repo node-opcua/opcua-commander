@@ -603,6 +603,7 @@ export class View {
       this._monitoredSelection = this._monitoredShown[Math.floor(line / LINES_PER_ITEM)] ?? this._monitoredSelection;
     });
     this.monitoredItemsList.on("resize", () => this._scheduleMonitoredRefresh(0));
+    this._scheduleMonitoredRefresh(0); // a subscription refused at the connection was refused before this panel existed
 
     this.monitoredItemsHelp = blessed.text({
       parent: this.area1,
@@ -668,7 +669,14 @@ export class View {
     if (!list || list.detached) return;
     const nodes = this.model.monitoredList();
     const { header, lines } = monitoredLines(nodes, Math.max(20, (Number(list.width) || 80) - 4));
-    this.monitoredItemsHeader.setContent(nodes.length ? " " + header : " {muted-fg}[m] on a variable or an object of the tree monitors it{/muted-fg}");
+    const failure = this.model.subscriptionFailure;
+    this.monitoredItemsHeader.setContent(
+      nodes.length
+        ? " " + header
+        : failure
+          ? ` {error-fg}✖ no subscription: ${blessed.escape(failure)}{/error-fg} {muted-fg}· [m] tries again{/muted-fg}`
+          : " {muted-fg}[m] on a variable or an object of the tree monitors it{/muted-fg}"
+    );
     const interval = this.model.publishingInterval;
     const about = [`${nodes.length}`, interval === undefined ? "" : `${interval} ms`, `${this.model.changeCount} changes`].filter(Boolean).join(" · ");
     list.setLabel(` {bold}{title-fg}Monitored Items{/title-fg}{/bold} ${nodes.length ? `{muted-fg}${about}{/muted-fg} ` : ""}`);
@@ -1185,6 +1193,7 @@ export class View {
     if (this.alarmBox) {
       this.alarmBox.show();
       this.alarmBox.focus();
+      void this.model.installAlarmMonitoring(); // asks again a server that refused
       return;
     }
 
@@ -1207,8 +1216,8 @@ export class View {
     this.alarmBox.setData([ALARM_HEADERS]);
     keepLabelAboveJunctions(this.alarmBox);
 
-    this.model.installAlarmMonitoring();
     this.model.on("alarmChanged", () => void this._refreshAlarmBox());
+    void this.model.installAlarmMonitoring();
     this.alarmBox.key(["enter"], () => void this._onAlarmAction());
     this.alarmBox.on("resize", () => void this._refreshAlarmBox());
     this.alarmBox.focus();
@@ -1222,6 +1231,8 @@ export class View {
   /** redraw the Alarms panel, keeping the selected alarm */
   private async _refreshAlarmBox() {
     if (!this.alarmBox) return;
+    const failure = this.model.alarmsFailure;
+    this.alarmBox.setLabel(failure ? `${ALARM_LABEL} {error-fg}✖ no alarms: ${blessed.escape(failure)}{/error-fg} {muted-fg}· close and open [a] to try again{/muted-fg} ` : ALARM_LABEL);
     const selected = this._alarmRows[((this.alarmBox as any).selected ?? 1) - 1];
     this._alarmRows = await updateAlarmBox(this.model.alarms(), this.alarmBox, this.model, selected?.conditionId.toString());
   }
