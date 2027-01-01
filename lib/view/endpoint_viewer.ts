@@ -5,6 +5,7 @@
  * Enter switches the connection to the selected endpoint, in place.
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 import { wrapTagged } from "./tagged_text.js";
 import { SecurityPolicy } from "node-opcua-client";
@@ -70,7 +71,7 @@ export class EndpointViewer {
     this.previousFocus = this.screen.focused as blessed.Widgets.BlessedElement;
     const info = this.model.getConnectionInfo();
 
-    this.container = blessed.box({
+    this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       left: "center",
@@ -80,7 +81,7 @@ export class EndpointViewer {
       tags: true,
       label: ` {bold}{title-fg}Endpoints{/title-fg}{/bold} {muted-fg}${p.text(info.endpointUrl)}{/muted-fg} `,
       style: { border: { fg: "popup" } },
-    });
+    }));
 
     // blessed does not offset the children of a bordered box: keep them inside the frame by hand
     this.header = blessed.box({

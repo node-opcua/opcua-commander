@@ -17,7 +17,8 @@ export const ROLES = [
   "muted", // labels, units, help
   "border",
   "focus", // the border of the panel that has the keyboard
-  "popup", // the border of a popup
+  "popup", // the border of a popup...
+  "popupBackground", // ...and what is behind its text, see widget/popup_surface.ts
   "selection", // the background of the selected row...
   "selectionText", // ...and its text
   "selectionDim", // the background of the selected row of a panel without the keyboard

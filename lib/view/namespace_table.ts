@@ -4,6 +4,7 @@
  * publishes them. Enter goes to the namespace's metadata object in the tree.
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 import { NodeId } from "node-opcua-client";
 import type { NamespaceInfo } from "../model/server_info.js";
@@ -80,7 +81,7 @@ export class NamespaceTable {
   public async open(): Promise<void> {
     this.close();
     this.previousFocus = this.screen.focused as blessed.Widgets.BlessedElement;
-    this.container = blessed.box({
+    this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       left: "center",
@@ -90,7 +91,7 @@ export class NamespaceTable {
       tags: true,
       label: " {bold}{title-fg}Namespaces{/title-fg}{/bold} ",
       style: { border: { fg: "popup" } },
-    });
+    }));
     // the app's screen does not move children inside their parent's border (autoPadding: false): offset them by hand
     const header = blessed.box({ parent: this.container, top: 1, left: 1, right: 1, height: 1, tags: true });
     const help = blessed.box({

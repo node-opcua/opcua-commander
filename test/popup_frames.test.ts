@@ -1,10 +1,14 @@
 process.env.TERM = "ansi";
 import { describe, it, expect } from "vitest";
+import blessed from "blessed";
 import { DataType, DataValue, resolveNodeId, Variant } from "node-opcua-client";
 import { NamespaceTable } from "../lib/view/namespace_table.js";
 import { ValueInspector } from "../lib/view/value_inspector.js";
 import { ChoicePrompt } from "../lib/view/choice_prompt.js";
 import { TextPrompt } from "../lib/view/text_prompt.js";
+import { DEFAULT_COLOR, roleIndex } from "../lib/theme/roles.js";
+import { keepLabelAboveJunctions } from "../lib/widget/listtable_update.js";
+import { asPopup } from "../lib/widget/popup_surface.js";
 import { headlessScreen } from "./headless_screen.js";
 
 /**
@@ -58,6 +62,35 @@ describe("popups keep their frame on the app's screen", () => {
     const text = new TextPrompt(screen);
     text.open({ title: "Comment", label: "Comment", onSubmit: () => {} });
     expect(frameProblems(screen, (text as any).container)).toEqual([]);
+    screen.destroy();
+  });
+});
+
+describe("popups have a background of their own", () => {
+  const SURFACE = roleIndex("popupBackground");
+  const backgrounds = (screen: any, { xi, xl, yi, yl }: any) =>
+    new Set<number>(screen.lines.slice(yi, yl).flatMap((l: any[]) => l.slice(xi, xl).map((c: any) => c[0] & 0x1ff)));
+
+  it("on every cell, frame and title included, except the selected row; and nowhere else", async () => {
+    const screen = headlessScreen(100, 30) as any;
+    const table = new NamespaceTable(screen, async () => [{ index: 0, uri: "http://opcfoundation.org/UA/" }, { index: 1, uri: "urn:x" }], () => {});
+    await table.open();
+    screen.render();
+    expect(backgrounds(screen, (table as any).container.lpos)).toEqual(new Set([SURFACE, roleIndex("selection")]));
+    expect(backgrounds(screen, { xi: 0, xl: 100, yi: 0, yl: 1 })).toEqual(new Set([DEFAULT_COLOR]));
+    screen.destroy();
+  });
+
+  it("on the lines that a table draws by itself, like the alarms", () => {
+    const screen = headlessScreen(60, 12) as any;
+    const table = blessed.listtable({ parent: screen, top: 1, left: 1, width: 50, height: 8, label: " Title ", border: "line", style: { border: { fg: "border" } }, data: [["A", "B"], ["1", "2"]] } as any) as any;
+    keepLabelAboveJunctions(table);
+    asPopup(table);
+    screen.render();
+    expect(backgrounds(screen, table.lpos)).toEqual(new Set([SURFACE]));
+    table.hide();
+    screen.render();
+    expect(backgrounds(screen, { xi: 0, xl: 60, yi: 0, yl: 12 })).toEqual(new Set([DEFAULT_COLOR]));
     screen.destroy();
   });
 });

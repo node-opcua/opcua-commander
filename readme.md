@@ -142,6 +142,7 @@ opcua-commander asks the terminal for its background and starts in dark or in li
 
 - Built in: `dark`, `light`, `catppuccin-mocha`, `catppuccin-latte`, `dracula`, `gruvbox-dark`, `gruvbox-light`, `nord`, `solarized-dark`, `solarized-light`, `tokyo-night`, and `terminal`, which keeps the colours of your terminal.
 - **Any [btop](https://github.com/aristocratos/btop) theme**: those installed with btop or in `~/.config/btop/themes` are in the list, and `--theme ./my.theme` takes a file.
+- Popups have a background of their own, a shade of the theme's, so they stand out from the panels behind them.
 - Whatever the theme, a text too close to its background is made lighter or darker until it reads (a contrast of at least 4.5 to 1).
 
 <p align="center"><img src="docs/screenshots/themes.svg" alt="The theme picker over the main view, showing the light theme"></p>

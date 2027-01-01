@@ -11,6 +11,7 @@
  * textbox, whose input reading fights with the app's own key handling.
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 
 export interface TextPromptOptions {
@@ -51,7 +52,7 @@ export class TextPrompt {
     this.text = options.initial ?? "";
     this.warning = "";
     this.previousFocus = this.screen.focused as blessed.Widgets.BlessedElement;
-    this.container = blessed.box({
+    this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       left: "center",
@@ -61,7 +62,7 @@ export class TextPrompt {
       tags: true,
       label: ` {bold}{title-fg}${blessed.escape(options.title)}{/title-fg}{/bold} `,
       style: { border: { fg: "popup" } },
-    });
+    }));
     // the prompt reads every key while it is open: the menu shortcuts must not act behind it
     this.screen.grabKeys = true;
     this.container.on("keypress", (ch: string, key: blessed.Widgets.Events.IKeyEventArg) => this.onKey(ch, key));

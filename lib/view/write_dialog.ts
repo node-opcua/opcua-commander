@@ -4,6 +4,7 @@
  * written with one key. The status of the write is shown in place.
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 import type { NodeId } from "node-opcua-client";
 import type { Model, WritableVariable } from "../model/model.js";
@@ -42,7 +43,7 @@ export class WriteDialog {
     this.nodeId = nodeId;
     this.variable = undefined;
     this.tree = undefined;
-    this.container = blessed.box({
+    this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       left: "center",
@@ -52,7 +53,7 @@ export class WriteDialog {
       tags: true,
       label: ` {bold}{title-fg}Write{/title-fg} ${esc(displayName ?? nodeId.toString())}{/bold} `,
       style: { border: { fg: "popup" } },
-    });
+    }));
     // the dialog reads every key while it is open: the menu, Tab and q must not act behind it
     this.screen.grabKeys = true;
     this.container.on("keypress", (ch: string, key: blessed.Widgets.Events.IKeyEventArg) => this.onKey(ch, key));

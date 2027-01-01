@@ -7,6 +7,7 @@ import { ClientAlarm, ClientAlarmList, NodeClass, NodeId, resolveNodeId, sameNod
 import type { AlarmAction } from "../model/model.js";
 
 import { Tree } from "../widget/widget_tree.js";
+import { asPopup } from "../widget/popup_surface.js";
 import { Model, NodeChild } from "../model/model.js";
 import { ALARM_HEADERS, alarmState, availableAlarmActions, updateAlarmBox } from "./alarm_box.js";
 import { TextPrompt } from "./text_prompt.js";
@@ -389,6 +390,7 @@ export class View {
       this.screen.render();
     };
 
+    asPopup(helpBox);
     helpBox.key(["escape", "enter", "space"], closeHelp);
     contentBox.key(["escape", "enter", "space"], closeHelp);
 
@@ -1215,6 +1217,7 @@ export class View {
     });
     this.alarmBox.setData([ALARM_HEADERS]);
     keepLabelAboveJunctions(this.alarmBox);
+    asPopup(this.alarmBox); // last: the label drawn again is part of the popup
 
     this.model.on("alarmChanged", () => void this._refreshAlarmBox());
     void this.model.installAlarmMonitoring();
