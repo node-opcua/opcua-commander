@@ -487,6 +487,7 @@ export class Model extends EventEmitter {
       console.log(red(" !!!!!!!!!!!!!!!!!!!!!!!!  CONNECTION RE-ESTABLISHED !!!!!!!!!!!!!!!!!!! " + this.endpointUrl));
       data.reconnectionCount++;
       if (current()) this.setConnectionState(this.session ? "connected" : "connecting");
+      if (current() && this.session) void this.restoreMonitoredNodes().catch((err) => console.log("cannot monitor again", err.message));
     });
 
     (this.client as any).on("after_reconnection", () => {
@@ -647,12 +648,17 @@ export class Model extends EventEmitter {
       return result;
     }
     if (this.alarmsWanted) await this.installAlarmMonitoring();
+    return { ok: true, restoredMonitoredItems: await this.restoreMonitoredNodes() };
+  }
+
+  /** monitor the nodes that wait for a reconnection; returns how many there were */
+  private async restoreMonitoredNodes(): Promise<number> {
     const nodes = this.nodesToRestore;
     this.nodesToRestore = [];
     for (const node of nodes) {
       await this.monitor_item({ node } as TreeItem);
     }
-    return { ok: true, restoredMonitoredItems: nodes.length };
+    return nodes.length;
   }
 
   /**
@@ -967,8 +973,15 @@ export class Model extends EventEmitter {
       TimestampsToReturn.Both,
       monitoring.monitoringMode,
       (err: Error | null, monitoredItem?: ClientMonitoredItem) => {
+        if (this.monitoredNodes.get(key) !== node || this.subscription !== subscription) {
+          // removed from the list, or on another session, before the server answered
+          monitoredItem?.terminate().catch(() => undefined);
+          return;
+        }
         if (err || !monitoredItem) {
           this.monitoredNodes.delete(key);
+          // no answer from the server: the connection is lost, ask again once it is back
+          if (err && !(err as any).response && !this.nodesToRestore.includes(node)) this.nodesToRestore.push(node);
           console.log("cannot create monitored item", err ? err.message : "unknown error");
           return;
         }
@@ -1020,9 +1033,11 @@ export class Model extends EventEmitter {
 
   /** stop monitoring a node, by its NodeId string; false when it was not monitored */
   public unmonitorNodeId(key: string): boolean {
+    const waiting = this.nodesToRestore.length;
+    this.nodesToRestore = this.nodesToRestore.filter((n) => n.nodeId.toString() !== key);
     const node = this.monitoredNodes.get(key);
     if (!node) {
-      return false;
+      return this.nodesToRestore.length < waiting;
     }
     this.monitoredNodes.delete(key);
     const index = this.monitoredItemsListData.findIndex((entry) => entry[1] === key);
