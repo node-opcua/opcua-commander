@@ -7,9 +7,10 @@
  *
  * The ECC policies come from the package `node-opcua-security-ecc`: importing it
  * registers ECC_nistP256, ECC_nistP256_AesGcm and ECC_nistP256_ChaChaPoly.
+ * It registers the P-384 policies too, and opcua-commander does not offer them.
  */
 import "node-opcua-security-ecc";
-import { MessageSecurityMode, SecurityPolicy } from "node-opcua-client";
+import { eccSecurityPolicies, getCryptoFactory, MessageSecurityMode, SecurityPolicy } from "node-opcua-client";
 
 /** "none" is SecurityPolicy None only; "unknown" is a policy whose name says nothing about its keys */
 export type PolicyFamily = "none" | "rsa" | "ecc" | "pqc" | "unknown";
@@ -41,20 +42,16 @@ export interface PolicyInfo {
 
 const POLICY_URI_PREFIX = "http://opcfoundation.org/UA/SecurityPolicy#";
 
-/** The policies this client can use, in the order they are offered in help texts. */
-export const SUPPORTED_POLICIES: readonly string[] = [
-  "None",
-  "Basic128Rsa15",
-  "Basic256",
-  "Basic256Sha256",
-  "Aes128_Sha256_RsaOaep",
-  "Aes256_Sha256_RsaPss",
-  "ECC_nistP256",
-  "ECC_nistP256_AesGcm",
-  "ECC_nistP256_ChaChaPoly",
-];
+/** in the order of the help texts: node-opcua has no such order */
+const RSA_POLICIES = ["Basic128Rsa15", "Basic256", "Basic256Sha256", "Aes128_Sha256_RsaOaep", "Aes256_Sha256_RsaPss"];
 
-export const ECC_POLICIES: readonly string[] = SUPPORTED_POLICIES.filter((n) => n.startsWith("ECC_"));
+/** opcua-commander makes an ECC certificate on the curve P-256 only */
+export const ECC_POLICIES: readonly string[] = eccSecurityPolicies
+  .filter((policy) => getCryptoFactory(policy)?.certificateCurves?.includes("prime256v1"))
+  .map(policyShortName);
+
+/** The policies this client can use, in the order they are offered in help texts. */
+export const SUPPORTED_POLICIES: readonly string[] = ["None", ...RSA_POLICIES, ...ECC_POLICIES];
 
 /** The policy picked by `--ecc` when no ECC policy is named. */
 export const DEFAULT_ECC_POLICY = "ECC_nistP256_AesGcm";
@@ -68,39 +65,47 @@ const CURVES: Record<string, string> = {
   curve448: "Curve448 (Ed448/X448)",
 };
 
+/**
+ * "deprecated" when node-opcua calls the policy obsolete. For the RSA policies only:
+ * node-opcua calls ECC_nistP256 obsolete too, and it stays "experimental" here.
+ */
+function statusOf(policy: SecurityPolicy, otherwise: PolicyStatus): PolicyStatus {
+  return getCryptoFactory(policy)?.obsolete ? "deprecated" : otherwise;
+}
+
 const KNOWN: Record<string, Omit<PolicyInfo, "name" | "uri" | "supported">> = {
   None: { family: "none", status: "insecure", encryption: "none - messages are neither signed nor encrypted" },
   Basic128Rsa15: {
     family: "rsa",
-    status: "deprecated",
+    status: statusOf(SecurityPolicy.Basic128Rsa15, "standard"),
     signature: "RSA PKCS#1 v1.5 SHA-1",
     keyExchange: "RSA PKCS#1 v1.5",
     encryption: "AES-128-CBC + HMAC-SHA1",
   },
   Basic256: {
     family: "rsa",
-    status: "deprecated",
+    status: statusOf(SecurityPolicy.Basic256, "standard"),
     signature: "RSA PKCS#1 v1.5 SHA-1",
     keyExchange: "RSA-OAEP (SHA-1)",
     encryption: "AES-256-CBC + HMAC-SHA1",
   },
   Basic256Sha256: {
     family: "rsa",
-    status: "standard",
+    status: statusOf(SecurityPolicy.Basic256Sha256, "standard"),
     signature: "RSA PKCS#1 v1.5 SHA-256",
     keyExchange: "RSA-OAEP (SHA-1)",
     encryption: "AES-256-CBC + HMAC-SHA256",
   },
   Aes128_Sha256_RsaOaep: {
     family: "rsa",
-    status: "standard",
+    status: statusOf(SecurityPolicy.Aes128_Sha256_RsaOaep, "standard"),
     signature: "RSA PKCS#1 v1.5 SHA-256",
     keyExchange: "RSA-OAEP (SHA-1)",
     encryption: "AES-128-CBC + HMAC-SHA256",
   },
   Aes256_Sha256_RsaPss: {
     family: "rsa",
-    status: "recommended",
+    status: statusOf(SecurityPolicy.Aes256_Sha256_RsaPss, "recommended"),
     signature: "RSA-PSS SHA-256",
     keyExchange: "RSA-OAEP (SHA-256)",
     encryption: "AES-256-CBC + HMAC-SHA256",
