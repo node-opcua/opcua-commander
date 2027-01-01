@@ -56,7 +56,7 @@
     "opcua-commander": "bin/opcua-commander.js"
   },
   "engines": {
-    "node": ">= 20.0"
+    "node": ">=22.13.0"
   },
   "bugs": {
     "url": "https://github.com/node-opcua/opcua-commander/issues"

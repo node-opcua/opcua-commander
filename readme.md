@@ -160,7 +160,7 @@ opcua-commander asks the terminal for its background and starts in dark or in li
 | **Docker** | `docker build . -t opcua-commander && docker run -it opcua-commander -e opc.tcp://host:4840` |
 | **From source** | `git clone https://github.com/node-opcua/opcua-commander.git && cd opcua-commander && npm install && npm run build && node bin/opcua-commander -e opc.tcp://host:4840` |
 
-opcua-commander needs Node.js 20 or newer. On the first start it makes its own RSA and ECC client certificates, and prints where they are, so you can make a server trust them.
+opcua-commander needs Node.js 22.13 or newer. On the first start it makes its own RSA and ECC client certificates, and prints where they are, so you can make a server trust them.
 
 ## Command line
 
