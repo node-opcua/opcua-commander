@@ -152,10 +152,21 @@ describe("session security, against a server", () => {
     expect(page).toMatch(/ExtendedKeyUsage\s+.*clientAuth/);
     expect(page).toMatch(/SHA-1\s+[0-9A-F:]{59}/);
 
-    // over None: no certificate
+    // over None: node-opcua reports the certificate of CreateSession since 2.199.0
     const anonymousId = anonymousSession.sessionId.toString();
-    expect(sectionsText(sessionPage(diag, anonymousId, ourId()).sections)).toMatch(/ClientCertificate\s+none/);
-    expect(sectionsText(certificatePage(diag, anonymousId))).toMatch(/SecurityMode None/);
+    expect(sectionsText(sessionPage(diag, anonymousId, ourId()).sections)).toMatch(/ClientCertificate\s+NodeOPCUA-Client@/);
+
+    // other servers report none
+    const security = (diag.security as any).value as any[];
+    const without: any = {
+      ...diag,
+      security: {
+        ok: true,
+        value: security.map((s) => (s.sessionId.toString() === anonymousId ? { ...s, clientCertificate: null } : s)),
+      },
+    };
+    expect(sectionsText(sessionPage(without, anonymousId, ourId()).sections)).toMatch(/ClientCertificate\s+none/);
+    expect(sectionsText(certificatePage(without, anonymousId))).toMatch(/SecurityMode None/);
   });
 
   it("this client knows its own user, and its certificate matches its ApplicationUri", async () => {
