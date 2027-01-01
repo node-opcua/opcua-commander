@@ -7,9 +7,37 @@ import {
   parseSecurityMode,
   parseSecurityPolicy,
   resolveSecuritySettings,
+  SUPPORTED_POLICIES,
 } from "../lib/security/security.js";
 
 describe("security policy catalogue", () => {
+  const STATUS = {
+    None: "insecure",
+    Basic128Rsa15: "deprecated",
+    Basic256: "deprecated",
+    Basic256Sha256: "standard",
+    Aes128_Sha256_RsaOaep: "standard",
+    Aes256_Sha256_RsaPss: "recommended",
+    ECC_nistP256: "experimental",
+    ECC_nistP256_AesGcm: "experimental",
+    ECC_nistP256_ChaChaPoly: "experimental",
+  };
+
+  it("offers these policies, in this order", () => {
+    expect(SUPPORTED_POLICIES).toEqual(Object.keys(STATUS));
+  });
+
+  it("gives each policy its status", () => {
+    expect(Object.fromEntries(SUPPORTED_POLICIES.map((name) => [name, describePolicy(name).status]))).toEqual(STATUS);
+  });
+
+  it("does not offer P-384: it has no certificate for this curve", () => {
+    expect(describePolicy("ECC_nistP384_AesGcm").supported).toBe(false);
+    expect(() => parseSecurityPolicy("ECC_nistP384_AesGcm")).toThrow(
+      `Unknown security policy "ECC_nistP384_AesGcm".\nValid policies are: ${Object.keys(STATUS).join(", ")}`
+    );
+  });
+
   it("knows the ECC policies of node-opcua", () => {
     const p = describePolicy(SecurityPolicy.ECC_nistP256_ChaChaPoly);
     expect(p.family).toBe("ecc");
