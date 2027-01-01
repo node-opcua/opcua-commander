@@ -11,8 +11,9 @@
 import "node-opcua-security-ecc";
 import { MessageSecurityMode, SecurityPolicy } from "node-opcua-client";
 
-export type PolicyFamily = "none" | "rsa" | "ecc" | "pqc";
-export type PolicyStatus = "insecure" | "deprecated" | "standard" | "recommended" | "experimental";
+/** "none" is SecurityPolicy None only; "unknown" is a policy whose name says nothing about its keys */
+export type PolicyFamily = "none" | "rsa" | "ecc" | "pqc" | "unknown";
+export type PolicyStatus = "insecure" | "deprecated" | "standard" | "recommended" | "experimental" | "unknown";
 
 export interface PolicyInfo {
   /** the short name, e.g. `ECC_nistP256_AesGcm` */
@@ -293,7 +294,9 @@ export function describePolicy(uriOrName: string | undefined | null): PolicyInfo
     };
   }
 
-  return { name, uri, supported, family: name.startsWith("Basic") || name.includes("Rsa") ? "rsa" : "none", status: "standard" };
+  // not in the catalogue: the name may still tell the key family (RSA_DH_AesGcm), nothing else is known
+  const family = /^basic|rsa/i.test(name) ? "rsa" : /^ecc_/i.test(name) ? "ecc" : "unknown";
+  return { name, uri, supported, family, status: "unknown" };
 }
 
 export function isEccPolicy(uriOrName: string | undefined | null): boolean {
@@ -510,6 +513,8 @@ export function securityBadgeTags(mode: MessageSecurityMode, policy: string): st
       ? "{ecc-fg}{bold} ECC {/bold}{/ecc-fg}"
       : info.family === "rsa"
         ? "{rsa-fg}{bold} RSA {/bold}{/rsa-fg}"
+        : info.family === "unknown"
+        ? "{warn-fg}{bold} UNKNOWN {/bold}{/warn-fg}"
         : "{error-fg}{bold} UNSECURED {/bold}{/error-fg}";
   if (info.family === "none") {
     return family;

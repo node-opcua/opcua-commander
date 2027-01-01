@@ -80,6 +80,8 @@ export function familyBadge(policy: PolicyInfo, p: Painter): string {
       return p.bold(p.blue("RSA "));
     case "pqc":
       return p.bold(p.cyan("PQC "));
+    case "unknown":
+      return p.yellow("??? ");
     default:
       return p.red("NONE");
   }
@@ -124,6 +126,9 @@ function statusTag(policy: PolicyInfo, p: Painter): string {
       break;
     case "recommended":
       tags.push(p.green("recommended"));
+      break;
+    case "unknown":
+      tags.push(p.yellow("unknown policy"));
       break;
   }
   if (policy.guessed) {

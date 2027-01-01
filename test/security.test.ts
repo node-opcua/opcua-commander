@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { MessageSecurityMode, SecurityPolicy } from "node-opcua-client";
+import { EndpointDescription, MessageSecurityMode, SecurityPolicy } from "node-opcua-client";
+import { buildEndpointReport } from "../lib/model/endpoints.js";
+import { endpointDetailLines, renderEndpointReport, tagPainter } from "../lib/view/endpoint_format.js";
 import {
   describePolicy,
   parseSecurityMode,
@@ -31,6 +33,32 @@ describe("security policy catalogue", () => {
     expect(describePolicy("Basic128Rsa15").status).toBe("deprecated");
     expect(describePolicy(SecurityPolicy.None).status).toBe("insecure");
     expect(describePolicy("Aes256_Sha256_RsaPss").family).toBe("rsa");
+  });
+
+  it("says that it does not know a policy, rather than calling it unsecured or standard", () => {
+    expect(describePolicy("http://opcfoundation.org/UA/SecurityPolicy#Acme_2030")).toMatchObject({ family: "unknown", status: "unknown", supported: false });
+    // the name tells the key family, and nothing more
+    expect(describePolicy("RSA_DH_AesGcm")).toMatchObject({ family: "rsa", status: "unknown", supported: false });
+    expect(describePolicy("ECC_nistP256_Acme")).toMatchObject({ family: "ecc", status: "unknown", supported: false });
+    expect(describePolicy(undefined)).toMatchObject({ family: "none", status: "insecure" });
+  });
+
+  it("shows an unknown policy as unknown in the endpoint list, and never picks it", () => {
+    const endpoint = (policy: string, securityMode: MessageSecurityMode, securityLevel: number) =>
+      new EndpointDescription({ endpointUrl: "opc.tcp://localhost:4840", securityMode, securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#" + policy, securityLevel });
+    const report = buildEndpointReport("opc.tcp://localhost:4840", [
+      endpoint("None", MessageSecurityMode.None, 0),
+      endpoint("Basic256Sha256", MessageSecurityMode.SignAndEncrypt, 50),
+      endpoint("Acme_2030", MessageSecurityMode.SignAndEncrypt, 200),
+    ]);
+    const text = renderEndpointReport(report).replace(/\x1b\[[0-9;]*m/g, "");
+    expect(text).toMatch(/1 NONE None +None /);
+    expect(text).toMatch(/3 \?\?\? +Sign&Encrypt Acme_2030 /);
+    expect(report.best?.policy.name).toBe("Basic256Sha256");
+
+    const details = endpointDetailLines(report.endpoints[2], tagPainter, false, report).join("\n").replace(/\{[^}]*\}/g, "");
+    expect(details).toContain("Acme_2030 unknown policy not supported by this client");
+    expect(details).not.toContain("NONE");
   });
 
   it("parses policies case-insensitively, by name or URI", () => {
