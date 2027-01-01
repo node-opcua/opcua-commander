@@ -6,6 +6,7 @@
  * leaving the app.
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 import { MessageSecurityMode, SecurityPolicy, UserTokenType } from "node-opcua-client";
 import { readCertificate } from "node-opcua-crypto";
@@ -80,7 +81,7 @@ export class ConnectionRecovery {
 
   private build(): void {
     const info = this.model.getConnectionInfo();
-    this.container = blessed.box({
+    this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       left: "center",
@@ -90,7 +91,7 @@ export class ConnectionRecovery {
       tags: true,
       label: ` {bold}{error-fg}✖ Cannot connect{/error-fg}{/bold} {muted-fg}${p.text(info.endpointUrl)}{/muted-fg} `,
       style: { border: { fg: "error" } },
-    });
+    }));
     this.infoBox = blessed.box({ parent: this.container, top: 1, left: 2, width: "100%-6", height: 1, tags: true });
     this.list = blessed.list({
       parent: this.container,

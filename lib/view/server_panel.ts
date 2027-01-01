@@ -10,6 +10,7 @@
  * off from this machine's.
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 import { NodeId, resolveNodeId, ServerState, VariableIds } from "node-opcua-client";
 import type { ClientStatistics } from "../model/model.js";
@@ -477,6 +478,7 @@ export class ServerPanel {
       content: " reading the server status…",
     });
     const box = this.box;
+    if (popup) asPopup(box);
     box.on("keypress", (ch: string, key: blessed.Widgets.Events.IKeyEventArg) => this.onKey(ch, key));
     box.on("resize", () => this.render());
     // a popup reads every key: the menu shortcuts must not act behind it

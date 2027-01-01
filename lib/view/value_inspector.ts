@@ -5,6 +5,7 @@
  * The view follows the live value and keeps its scroll position.
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 import { DataValue, DataType, VariantArrayType } from "node-opcua-client";
 import type { Model } from "../model/model.js";
@@ -44,7 +45,7 @@ export class ValueInspector {
     this.previousFocus = this.screen.focused as blessed.Widgets.BlessedElement;
     this.mode = inspectorModes(node.lastDataValue?.value)[0];
 
-    this.container = blessed.box({
+    this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       left: "center",
@@ -54,7 +55,7 @@ export class ValueInspector {
       tags: true,
       label: ` {bold}{title-fg}Value{/title-fg}{/bold} ${blessed.escape(String(node.displayName ?? ""))} `,
       style: { border: { fg: "popup" } },
-    });
+    }));
     // the app's screen does not move children inside their parent's border (autoPadding: false): offset them by hand
     this.header = blessed.box({ parent: this.container, top: 1, left: 1, width: "100%-4", height: 3, tags: true });
     // the value is written without tags: braces in it stay braces

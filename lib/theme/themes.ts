@@ -34,6 +34,32 @@ export interface Theme {
   series?: Rgb[];
 }
 
+/** how far a popup is from the main background: seen at a glance, never a glare */
+const POPUP_CONTRAST = { dark: 1.22, light: 1.12 };
+/** the selected row of a popup has to stand out of it too */
+const SELECTION_CONTRAST = 1.12;
+
+/**
+ * The background of popups: the main one, tinted with the colour of the titles.
+ * Lighter in a dark theme and darker in a light one, as if the popup were raised;
+ * the other way round when that would hide the selected row.
+ */
+export function popupShade(bg: Rgb, title: Rgb, text: Rgb, selection: Rgb): Rgb {
+  const wanted = isDark(bg) ? POPUP_CONTRAST.dark : POPUP_CONTRAST.light;
+  const towards = (pole: Rgb): Rgb => {
+    for (let amount = 0.02; amount < 1; amount += 0.01) {
+      const shade = mix(bg, pole, amount);
+      if (contrast(shade, bg) >= wanted) return shade;
+    }
+    return bg; // no room on this side: black cannot be darker
+  };
+  const raised = towards(mix(title, text, 0.4));
+  const sunken = towards(isDark(bg) ? [0, 0, 0] : [255, 255, 255]);
+  const seen = (shade: Rgb) => contrast(shade, selection);
+  if (seen(raised) >= SELECTION_CONTRAST || contrast(sunken, bg) < wanted) return raised;
+  return seen(sunken) > seen(raised) ? sunken : raised;
+}
+
 export function buildTheme(name: string, palette: Palette, source: Theme["source"] = "built-in"): Theme {
   const c = Object.fromEntries(Object.entries(palette).map(([k, v]) => [k, parseHex(v)])) as unknown as Record<keyof Palette, Rgb>;
   const roles: Record<Role, Rgb> = {
@@ -45,6 +71,7 @@ export function buildTheme(name: string, palette: Palette, source: Theme["source
     border: c.border,
     focus: c.key,
     popup: c.title,
+    popupBackground: popupShade(c.bg, c.title, c.fg, c.selection),
     selection: c.selection,
     selectionText: c.selectionText,
     selectionDim: mix(c.bg, c.fg, 0.16),

@@ -7,7 +7,7 @@
  * too close to its background gets a readable shade, whatever the theme says.
  */
 import blessed from "blessed";
-import { nearestXterm, readableOn, Rgb, toHex, xtermRgb } from "./color.js";
+import { mix, nearestXterm, readableOn, Rgb, toHex, xtermRgb } from "./color.js";
 import { DEFAULT_COLOR, FIRST_SERIES, Role, roleAt, SERIES_LENGTH } from "./roles.js";
 import { DARK_THEME, TERMINAL_THEME, Theme } from "./themes.js";
 
@@ -57,10 +57,25 @@ export class Painter {
 
   private show = (color: Rgb): Rgb => (this.depth === 8 ? xtermRgb(nearestXterm(color)) : color);
 
+  private popup?: Rgb;
+
+  /** the background of popups; 256 colours may not have that shade: then the next one that is not the main background */
+  private popupShown(): Rgb {
+    const { popupBackground, selection } = this.theme.roles!;
+    const main = this.theme.background!;
+    const taken = [main, selection].map((c) => toHex(this.show(c)));
+    for (let step = 1; step < 4; step += 0.1) {
+      const shade = mix(main, popupBackground, step).map((n) => Math.min(255, Math.max(0, n))) as unknown as Rgb;
+      if (!taken.includes(toHex(this.show(shade)))) return shade;
+    }
+    return popupBackground;
+  }
+
   private color(index: number, ground: "fg" | "bg"): Rgb {
     const { roles, background, series } = this.theme;
     if (index === DEFAULT_COLOR) return ground === "fg" ? roles!.text : background!;
     const role = roleAt(index);
+    if (role === "popupBackground") return (this.popup ??= this.popupShown());
     if (role) return roles![role];
     if (index >= FIRST_SERIES && index < FIRST_SERIES + SERIES_LENGTH) return series![index - FIRST_SERIES];
     if (index < 16) return ground === "bg" && index === 0 ? background! : roles![ANSI_ROLES[index]];

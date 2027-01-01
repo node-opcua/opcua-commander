@@ -6,6 +6,7 @@
  * A structure, or the elements of an array, are edited in a tree ([→]).
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 import { DataType, NodeId, StatusCodes, Variant } from "node-opcua-client";
 import type { MethodArgumentInfo, MethodCallOutcome, MethodInfo, Model } from "../model/model.js";
@@ -97,7 +98,7 @@ export class MethodCallDialog {
     this.state = { kind: "idle" };
     this.callCount = 0;
 
-    this.container = blessed.box({
+    this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       left: "center",
@@ -107,7 +108,7 @@ export class MethodCallDialog {
       tags: true,
       label: ` {bold}{title-fg}Call{/title-fg}{/bold} ${esc(displayName ?? methodId.toString())} `,
       style: { border: { fg: "popup" } },
-    });
+    }));
     // the dialog reads every key while it is open: the menu, Tab and q must not act behind it
     this.screen.grabKeys = true;
     this.container.on("keypress", (ch: string, key: blessed.Widgets.Events.IKeyEventArg) => this.onKey(ch, key));

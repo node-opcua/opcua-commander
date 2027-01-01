@@ -31,7 +31,7 @@ theme[cpu_mid]="120 160 240"
 
 const attr = (fg: number, bg = DEFAULT_COLOR, flags = 0) => (flags << 18) | (fg << 9) | bg;
 const LINES: Role[] = ["border", "track", "thumb"];
-const BACKGROUNDS: Role[] = ["selection", "selectionDim", "track", "thumb"];
+const BACKGROUNDS: Role[] = ["popupBackground", "selection", "selectionDim", "track", "thumb"];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "opcua-commander-theme-"));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -71,9 +71,24 @@ describe("themes", () => {
     expect(LIGHT_THEME.dark).toBe(false);
     for (const theme of [DARK_THEME, LIGHT_THEME]) {
       const painter = new Painter(theme);
-      for (const role of ROLES.filter((r) => !LINES.includes(r) && !["selection", "selectionDim", "selectionText"].includes(r))) {
+      for (const role of ROLES.filter((r) => !LINES.includes(r) && !["popupBackground", "selection", "selectionDim", "selectionText"].includes(r))) {
         expect(painter.styleOf(attr(roleIndex(role))).fg, `${theme.name} ${role}`).toBe(toHex(theme.roles![role]));
       }
+    }
+  });
+
+  it("gives popups a background that is neither the main one nor the selection, in every theme", () => {
+    for (const theme of colored) {
+      for (const depth of [24, 8] as const) {
+        const painter = new Painter(theme, depth);
+        const bg = (role?: Role) => painter.styleOf(attr(DEFAULT_COLOR, role ? roleIndex(role) : DEFAULT_COLOR)).bg!;
+        expect(bg("popupBackground"), `${theme.name}/${depth}`).not.toBe(bg());
+        expect(bg("popupBackground"), `${theme.name}/${depth}`).not.toBe(bg("selection"));
+      }
+      // seen at a glance, yet still a background
+      const ratio = contrast(theme.roles!.popupBackground, theme.background!);
+      expect(ratio, theme.name).toBeGreaterThanOrEqual(1.1);
+      expect(ratio, theme.name).toBeLessThan(1.4);
     }
   });
 

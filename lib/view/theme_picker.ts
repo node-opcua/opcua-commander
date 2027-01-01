@@ -3,6 +3,7 @@
  * so the choice is made on the real screen. Enter keeps it, Esc puts the old one back.
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import { installedBtopThemes } from "../theme/btop.js";
 import { applyTheme, themeOf } from "../theme/painter.js";
 import { AUTO, findTheme } from "../theme/select.js";
@@ -53,7 +54,7 @@ export class ThemePicker {
     if (!this.choices.some((c) => c.name === this.options.current)) this.choices.push({ name: this.options.current, theme: this.before });
 
     // on the right, so that most of the interface shows the theme
-    const container = (this.container = blessed.box({
+    const container = (this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       right: 2,
@@ -63,7 +64,7 @@ export class ThemePicker {
       tags: true,
       label: " {bold}{title-fg}Theme{/title-fg}{/bold} ",
       style: { border: { fg: "popup" } },
-    }));
+    })));
     const list = (this.list = blessed.list({
       parent: container,
       top: 1,

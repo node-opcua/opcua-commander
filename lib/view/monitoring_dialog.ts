@@ -4,6 +4,7 @@
  * to change them while it is monitored.
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 import { DataChangeTrigger, DeadbandType, MonitoringMode } from "node-opcua-client";
 import type { Model } from "../model/model.js";
@@ -91,7 +92,7 @@ export class MonitoringDialog {
     this.current = "samplingInterval";
     this.fresh = true;
     this.state = { kind: "idle" };
-    this.container = blessed.box({
+    this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       left: "center",
@@ -101,7 +102,7 @@ export class MonitoringDialog {
       tags: true,
       label: ` {bold}{title-fg}Monitored item{/title-fg} ${blessed.escape(details.name)}{/bold} `,
       style: { border: { fg: "popup" } },
-    });
+    }));
     // the dialog reads every key while it is open: the menu, Tab and q must not act behind it
     this.screen.grabKeys = true;
     this.container.on("keypress", (ch: string, key: blessed.Widgets.Events.IKeyEventArg) => this.onKey(ch, key));

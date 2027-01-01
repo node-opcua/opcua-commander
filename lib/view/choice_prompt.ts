@@ -10,6 +10,7 @@
  * Escape answers like the choice whose key is "escape" (or just closes).
  */
 import blessed from "blessed";
+import { asPopup } from "../widget/popup_surface.js";
 import "../theme/roles.js";
 
 export interface Choice {
@@ -46,7 +47,7 @@ export class ChoicePrompt {
       ((this.screen.width as number) || 100) - 4,
       Math.max(40, ...content.split("\n").map((l) => l.replace(/\{[^}]*\}/g, "").length + 4))
     );
-    this.container = blessed.box({
+    this.container = asPopup(blessed.box({
       parent: this.screen,
       top: "center",
       left: "center",
@@ -57,7 +58,7 @@ export class ChoicePrompt {
       label: ` {bold}{title-fg}${blessed.escape(title)}{/title-fg}{/bold} `,
       style: { border: { fg: "popup" } },
       content,
-    });
+    }));
     // the prompt reads every key while it is open: the menu shortcuts must not act behind it
     this.screen.grabKeys = true;
     this.container.on("keypress", (ch: string, key: blessed.Widgets.Events.IKeyEventArg) => {
